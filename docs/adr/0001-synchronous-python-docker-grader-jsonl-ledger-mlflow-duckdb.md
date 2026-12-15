@@ -1,6 +1,6 @@
 # ADR-0001: A synchronous Python evaluator with a Docker grader, a JSON Lines ledger, MLflow on SQLite and DuckDB
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 - **Decision makers:** `edward-sf` (owner)
 
