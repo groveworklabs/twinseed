@@ -19,7 +19,11 @@ format:
 	uv run ruff format
 	uv run ruff check --fix
 
+# Fetches Twinseed's clone of the pinned parcel-desk once and verifies it every
+# time, then runs parcel-desk's schema test on that copy before Twinseed's tests.
 test:
+	uv run twinseed parcel-desk
+	uv run python -m pytest "$$(uv run twinseed parcel-desk)/contract/tests"
 	uv run pytest
 
 build:

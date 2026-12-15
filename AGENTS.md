@@ -30,7 +30,7 @@ Boundaries:
 - **The ledger and MLflow.**
   - Only the ledger writer appends to the ledger.
   - MLflow, the export, the analysis and the report are derived from the ledger, and nothing is ever written back into it.
-- **The pinned clone.** Only the workspace builder and the grader read Twinseed's clone of `parcel-desk`. It is never mounted in, copied into or placed beside an agent's workspace.
+- **The pinned clone.** Only the workspace builder, the grader and the message reader read Twinseed's clone of `parcel-desk`; the reader reads only the message schemas. It is never mounted in, copied into or placed beside an agent's workspace.
 - **Evaluator-only files.** Only the grader and qualification read the evaluator-only checks, the reference patches, the second correct patches and the cheating candidates. Drivers and the Latticevine adapter never import or open them.
 - **The live model.** Twinseed reaches the model only through Latticevine's adapter. Twinseed itself never calls a model.
 - **Shared messages.**
@@ -116,7 +116,7 @@ Each invariant keeps one of the six guarantees in `docs/PRODUCT.md`, named in br
 - **Migrations.** Twinseed has no database of its own and no migrations. MLflow manages its SQLite schema itself; never edit it.
 - **The ledger's event format is versioned.** A change that published archives could not be read with needs a new version and a reader for the old one.
 - **Pinned inputs change only in a pull request of their own,** which reruns qualification:
-  - the `parcel-desk` tag and commit;
+  - the `parcel-desk` tag and commit, recorded together in `src/twinseed/parcel_desk.py`;
   - the Latticevine revision;
   - the model file's SHA-256;
   - the grader image digests.
@@ -129,7 +129,7 @@ Each invariant keeps one of the six guarantees in `docs/PRODUCT.md`, named in br
 - **Verification before pushing.** CI runs the same Makefile targets, so run them first:
   - `make setup` prepares the environment with `uv sync --locked`.
   - `make lint` runs `uv lock --check`, `ruff format --check`, `ruff check` and `mypy` in strict mode. `make format` fixes what Ruff can.
-  - `make test` runs pytest in strict mode and needs Docker running. CI runs it on Python 3.12 and 3.15, the newest Python for which every locked dependency publishes wheels.
+  - `make test` fetches and verifies Twinseed's clone of the pinned `parcel-desk` (`twinseed parcel-desk`), runs `parcel-desk`'s schema test on that copy, then runs Twinseed's tests in strict mode. It needs Docker running, and network access the first time. CI runs it on Python 3.12 and 3.15, the newest Python for which every locked dependency publishes wheels.
   - `make build` builds the wheel, and `make audit` runs `pip-audit` on the locked dependencies.
   - Three targets arrive with their sub-issues, and CI runs each: `make scripted-suite`, the twelve scripted attempts (#11 and #13); `make qualify`, task qualification (#6); and `make governance-cases`, the six governance cases on doubles (#14).
 

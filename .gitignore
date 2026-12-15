@@ -15,6 +15,9 @@ Thumbs.db
 # Scratch
 tmp/
 
+# Twinseed's clone of the pinned parcel-desk, fetched by `twinseed parcel-desk`
+.parcel-desk/
+
 # Python, uv and the tools ADR-0001 chose (pytest, ruff, mypy)
 __pycache__/
 *.py[cod]
