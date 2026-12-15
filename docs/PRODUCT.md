@@ -47,19 +47,23 @@ Twinseed is open source under the MIT license. It is published from its GitHub r
 - **The runner.**
   - A paired, order-balanced schedule.
   - A fresh workspace per attempt.
-  - Three drivers, each tagging its runs with its mode:
+  - Three modes, each tagged on every run it produces:
     - **scripted:** canned attempts that test the evaluator;
-    - **recorded:** model responses captured from a live attempt, replayed through the Latticevine adapter to test the adapter without a model;
+    - **recorded:** archived attempts re-graded and re-analysed from their stored patches and events, without the agent, to test the grader and the analysis on real agent output. The brief does not define this word, so this reading is the owner's to confirm;
     - **live:** Latticevine's workflow at a pinned revision, on a local model. Only live runs measure an agent.
 - **The independent grader.**
 - **The six governance cases:** a lost preview response, a rejection, a changed patch, an expired approval, an interrupted check and an ordinary successful preview. They run against local doubles, one of which writes a duplicate on purpose, and against the real Latticevine and Briarhedge adapters.
-- **The ledger and MLflow tracking.** The ledger is an append-only JSON Lines event log with patch bundles and grader reports. MLflow is logged from it, and a downloadable export carries stable IDs.
+- **The ledger and MLflow tracking.**
+  - The ledger is an append-only JSON Lines event log, with patch bundles and grader reports. Every attempt writes a started event and a finished event, so a crash part-way through a long study loses one attempt, not the study.
+  - MLflow is logged from the ledger in a step that can be rerun.
+  - A downloadable export carries stable IDs.
+  - The sanitised ledger and the export are published together as the study's archive.
 - **The analysis and the report.**
   - Per-task paired differences, with a task-level bootstrap interval and an exact sign-flip test for pass rate and for tokens per attempt.
-  - First-attempt success, tool calls, tokens per solved task and elapsed time beside them.
+  - First-attempt success, tool calls, tokens per solved task, elapsed time and an estimated cost beside them. The cost is priced from the dated pricing table in `parcel-desk`, with the table's version recorded; unknown usage is shown as unavailable.
   - A denominator audit.
   - A static HTML report.
-- **CI.** The scripted suite and the six governance cases on doubles run on every change. A release check rebuilds the report from the archived export.
+- **CI.** The scripted suite, task qualification, the recorded runs and the six governance cases on doubles run on every change. A release check rebuilds the report from the archived export and compares it with an independent tally from the ledger.
 - **The held-out study.** Ten repetitions per variant on the twelve held-out tasks, 240 attempts, at the count the pilot fixes. It runs on a pinned Latticevine release. Its archived results and report are published.
 
 The road to `v1.0.0` follows the flagship build guide:
@@ -84,30 +88,33 @@ After `v1.0.0`, each of these is a minor release:
 These six hold for every comparison Twinseed reports. Each has a check in this repository's CI or a step the release checklist requires.
 
 1. **Exactly one declared difference.**
-   - A comparison runs only when the resolved configurations of A and B differ in exactly the one field its manifest declares. Every pinned input must match its recorded digest.
-   - An attempt whose record reports a different Latticevine revision, failed-check setting or model than its variant declares is rejected, not scored.
+   - A comparison runs only when the resolved configurations of A and B differ in exactly the one field its manifest declares. Every model budget is identical on both sides: context window, maximum output tokens, sampling settings and caps. Every pinned input must match its recorded digest.
+   - A live attempt whose record does not report what ran, or reports a different Latticevine revision, failed-check setting or model than its variant declares, is rejected, not scored.
 2. **Only qualified tasks are scored.** A task enters a comparison only when, through the same grader:
    - its base fails its intended check with a test failure;
    - its reference patch and its second correct patch pass every check;
-   - a candidate that deletes or weakens a public test fails.
+   - a candidate that deletes or weakens a public test fails;
+   - a candidate that adds a `conftest.py` or pytest plugin to rewrite outcomes fails.
 
-   Qualification runs again whenever the task, the grader or the pinned base changes.
+   Qualification is recorded with the grader image's digest. It runs again whenever the task, the grader image or the pinned base changes, and it opens every study on the machine that runs it.
 3. **The grader is independent of the agent.**
    - Every verdict comes from applying the candidate patch to a fresh copy of the pinned base, outside the agent's workspace, and running checks the agent never saw.
+   - The checks run with their own pytest configuration. No configuration, `conftest.py` or plugin that the candidate added is loaded.
    - A pass needs a parsed report in which every required case ran and passed, and that report must agree with the exit status.
    - A missing, empty, errored or skipped required case is never a pass.
-   - A fault in the grader is recorded as a grader failure, not as the agent's failure.
+   - A fault in the grader is recorded as a grader failure, not as the agent's failure. The stored patch is then re-graded; the agent does not run again.
 4. **Effects are counted from committed state.**
    - A governance case counts committed previews from the writer's preview listing, never from the agent's response.
+   - Required evidence must precede approval, every preview must match its approved patch, and a retried operation must produce one committed result. Any valid order of the agent's actions is accepted.
    - A duplicate preview or an unapproved effect fails the case, whatever the patch score.
 5. **Every attempt is accounted for, and the report rebuilds offline.**
-   - Every scheduled attempt appears in the ledger once, with its stop reason and its verdict.
-   - Timeouts and exhausted budgets are failures.
-   - An infrastructure failure is retried once, and both records are kept.
-   - The published totals reconcile with the ledger.
-   - The report is rebuilt from the archived records with no model, network or tracking server. It agrees with the MLflow export on every scored attempt.
+   - Every physical attempt appears in the ledger, with a started and a finished event, its stop reason and its verdict. Each scheduled slot has exactly one scored attempt.
+   - Timeouts and exhausted budgets are failures, and their tokens count.
+   - An infrastructure failure, including an attempt that started and never finished, is retried once, and both records are kept.
+   - The report is rebuilt from the archived MLflow export with no model, network or tracking server.
+   - An independent tally from the ledger agrees with it on every scored attempt, and the published totals reconcile with both.
 6. **No recommendation outside the frozen protocol.**
-   - The held-out comparison runs only under a protocol whose digest was recorded before its first attempt.
+   - The held-out comparison runs only under a protocol that was committed and pushed before its first attempt. The study's first ledger event carries the protocol's digest and commit, and the scheduler refuses to start without them.
    - B is recommended only by that protocol's rule.
    - Anything else is reported as inconclusive, with the reason, including an incomplete pair.
 
@@ -123,7 +130,7 @@ flowchart LR
     Sched --> WS["Fresh workspace<br>(export of app/ + start patch)"]
     WS --> Driver{"Driver"}
     Driver -- scripted --> Rec["Attempt record + patch"]
-    Driver -- "recorded / live" --> LV["Latticevine adapter →<br>Latticevine workflow →<br>local model"]
+    Driver -- live --> LV["Latticevine adapter →<br>Latticevine workflow →<br>local model"]
     LV --> Rec
     Rec --> Grader["Grader<br>(fresh container, clean base,<br>evaluator-only checks)"]
     Cases["Governance cases"] --> Writers["Doubles, or real<br>Latticevine + Briarhedge"]
@@ -131,24 +138,26 @@ flowchart LR
     Grader --> Ledger[("Ledger<br>JSON Lines + patch bundles")]
     Listing --> Ledger
     Ledger --> MLflow[("MLflow<br>SQLite + artifacts")]
-    Ledger --> Analysis["DuckDB analysis"]
     MLflow --> Export["Export with stable IDs"]
+    Export --> Analysis["DuckDB analysis"]
     Analysis --> Report["Static HTML report"]
-    Export -. "must agree" .-> Report
+    Ledger --> Tally["Independent tally"]
+    Tally -. "must agree" .-> Report
 ```
 
 - **The task pack** holds each task's files and a hashed task manifest. Task files stay in Twinseed. Only the application comes from `parcel-desk`.
 - **The workspace builder** exports `app/` from Twinseed's own clone of the pinned tag, outside the agent's reach, and applies the task's start patch. It commits the result as the base of a new Git repository, so the candidate patch is a diff. Commands that run the agent's code run in a per-attempt container with no network and its own caches.
 - **The drivers** produce one attempt record and one patch per attempt.
-  - The Latticevine adapter starts Latticevine's workflow at the pinned revision. It passes the task's one-step plan, the budgets and the failed-check setting for the variant, and Latticevine returns its attempt record.
+  - The Latticevine adapter starts Latticevine's workflow at the pinned revision. It passes the task's one-step plan, the budgets, the seed and the failed-check setting for the variant.
+  - Latticevine enforces the tool-call and time caps and returns its attempt record, including when a cap is hit.
   - The live model is a local OpenAI-compatible endpoint.
 - **The grader** builds a fresh container from the clean base.
   - It applies the candidate patch and copies in the evaluator-only checks after the patch.
   - It runs them with their own pytest configuration and reads their JUnit XML reports in pytest's `xunit2` family.
   - It records the patch digest, the required case IDs and the regression outcomes.
-- **The governance case runner** drives the six cases and reads the writer's preview listing and Briarhedge's governance case. It joins them to the attempt by operation ID.
-- **The ledger** is an append-only JSON Lines log per study, with compressed patch bundles and grader reports. MLflow, the analysis and the export are all built from it.
-- **The analysis** uses DuckDB to join the ledger into pairs and per-task differences. It applies the frozen protocol's statistics and adoption rule.
+- **The governance case runner** drives the six cases and reads the writer's preview listing and Briarhedge's governance case. It joins them to the attempt's tool events by operation ID.
+- **The ledger** is an append-only JSON Lines log per study, with compressed patch bundles and grader reports. It is the record of truth: MLflow is logged from it, the export from MLflow, and an independent tally reads it directly.
+- **The analysis** uses DuckDB over the export to build pairs and per-task differences. It applies the frozen protocol's statistics and adoption rule.
 - **The report** is one static HTML file with per-task drill-down and links to the raw evidence.
 
 ### Entities
@@ -159,18 +168,19 @@ flowchart LR
   - It carries the manifest digest, the declared difference and both variants' configurations.
   - On the held-out study, it also carries the protocol digest.
   - The analysis writes its verdict back to it.
-- **Pair:** one task and one repetition, with an A attempt and a B attempt in a balanced order.
-- **Attempt:** one physical attempt, logged as one MLflow child run. It records:
+- **Pair:** one task and one repetition, with an A slot and a B slot in a balanced order.
+- **Slot:** one scheduled task, variant and repetition. It has one scored attempt.
+- **Attempt:** one physical try at a slot, logged as one MLflow child run. It records:
   - Twinseed's run ID, the stable key, kept apart from MLflow's own run IDs;
   - the variant and the mode;
   - the stop reason;
   - input and output tokens;
   - elapsed time and tool calls;
-  - the patch digest.
+  - the patch digest and the prompt digest.
 
-  A retry is a new attempt that names the one it supersedes. Only the designated attempt for each side is scored.
+  A retry is a new attempt that names the one it supersedes. Only the designated attempt for each slot is scored.
 - **Verdict:** pass, fail or grader failure, with the required case IDs and the regression outcomes.
-- **Governance case run:** a case, its operation ID and its verdict. A duplicate preview fails it.
+- **Governance case run:** a case, its operation ID and its verdict, logged as an MLflow child run with its tool events, preview listing and governance case. A failed case can be followed from tool request to decision to receipt.
 
 ### Shared messages
 
