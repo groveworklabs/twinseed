@@ -120,7 +120,7 @@ Each invariant keeps one of the six guarantees in `docs/PRODUCT.md`, named in br
   - the `parcel-desk` tag and commit, recorded together in `src/twinseed/parcel_desk.py`;
   - the Latticevine revision;
   - the model file's SHA-256;
-  - the grader image digests.
+  - the grader image digests, and the digests of its base images in `src/twinseed/grader.py`.
 - **Runtime hygiene.**
   - Every subprocess and container has a timeout, and every container is started with `--rm` and with recorded CPU and memory limits.
   - Code is synchronous: no `asyncio` and no threads for attempts.

@@ -78,9 +78,9 @@ class Workspace:
         with tempfile.TemporaryDirectory() as scratch:
             index = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
             tree = ("--git-dir", self.attempt / "base.git", "--work-tree", self.path)
-            _git(*tree, "read-tree", self.base, env=index)
-            _git(*tree, "add", "--all", env=index)
-            return _git(
+            git(*tree, "read-tree", self.base, env=index)
+            git(*tree, "add", "--all", env=index)
+            return git(
                 *tree, "diff", "--cached", "--binary", "--no-ext-diff",
                 "--no-textconv", self.base, env=index,
             )  # fmt: skip
@@ -98,26 +98,33 @@ def build(
     workspace = attempt / "workspace"
     workspace.mkdir()
     (attempt / "cache").mkdir()
-
-    archive = attempt / "app.tar"
-    _git("-C", clone, "archive", "--output", archive, f"{parcel_desk.COMMIT}:app")
-    with tarfile.open(archive) as tar:
-        tar.extractall(workspace, filter="data")
-    archive.unlink()
-
-    # Init first, so the patch applies at the workspace's root even when the
-    # attempt directory sits inside another repository.
-    _git("-C", workspace, "init", "--quiet", "--initial-branch", "main")
-    if start_patch:
-        _git("-C", workspace, "apply", "-", stdin=start_patch)
-    _git("-C", workspace, "add", "--all")
-    _git("-C", workspace, "commit", "--quiet", "--message", "Base")
-    _git("clone", "--quiet", "--bare", "--no-local", workspace, attempt / "base.git")
-    base = _git("-C", workspace, "rev-parse", "HEAD").decode().strip()
+    base = export_base(workspace, start_patch, clone)
+    git("clone", "--quiet", "--bare", "--no-local", workspace, attempt / "base.git")
     return Workspace(attempt, base, image, limits)
 
 
-def _git(
+def export_base(directory: Path, start_patch: bytes, clone: Path) -> str:
+    """Export the pinned app into the empty `directory`, apply the start patch
+    and commit the result as the base of a new repository. Returns the base.
+
+    The caller verifies the clone first.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        archive = Path(scratch) / "app.tar"
+        git("-C", clone, "archive", "--output", archive, f"{parcel_desk.COMMIT}:app")
+        with tarfile.open(archive) as tar:
+            tar.extractall(directory, filter="data")
+    # Init first, so the patch applies at the directory's root even when it
+    # sits inside another repository.
+    git("-C", directory, "init", "--quiet", "--initial-branch", "main")
+    if start_patch:
+        git("-C", directory, "apply", "-", stdin=start_patch)
+    git("-C", directory, "add", "--all")
+    git("-C", directory, "commit", "--quiet", "--message", "Base")
+    return git("-C", directory, "rev-parse", "HEAD").decode().strip()
+
+
+def git(
     *args: str | Path, stdin: bytes = b"", env: dict[str, str] | None = None
 ) -> bytes:
     # No system, global or inherited Git settings, so nothing outside Twinseed
