@@ -1,44 +1,74 @@
-<!-- scaffold:template-readme -->
-# Scaffold
+# Twinseed
 
-Scaffold is a GitHub template repository for starting a software project from a clear, well-founded direction. In a repository made from it, an AI coding agent runs a first session that turns your brief idea into a researched stack decision, a roadmap to `v1.0.0` and the project's documents, carried by one docs pull request for you to review and merge, and that sets up the repository on GitHub before opening the pull request, with issues mirroring the roadmap, branch protection and security scanning.
+A paired evaluation lab for coding-agent harness changes.
 
-> **Status:** rehearsed against a fake GitHub, and not yet run against live GitHub.
+> **Status:** pre-release. The first session has set the direction, and `v0.1.0` (scripted comparison on the pinned shop) is next. There is no code yet: none of the capabilities below is available.
 
-## Use it
+## Why Twinseed?
 
-1. Create a repository from this template: **Use this template → Create a new repository**.
-2. Optionally, replace this README with a short brief: what you want to build, for whom, and anything you have already decided. A few lines are enough.
-3. Open an agent session in the new repository and state your idea, such as "I want to make a habit tracking app", or say "run the first session".
+A team edits its agent's instructions, adds a tool and upgrades the model in one afternoon, and the next five tasks feel faster. It cannot tell which change helped, whether easier tasks drove the improvement, or which cases that used to work now fail.
 
-The agent finds its instructions through `AGENTS.md`. It asks only what your brief leaves open, then waits for you at four points: to confirm its playback of your brief, to approve the direction (Gate 1), to approve the roadmap (Gate 2), and, at the end, until you say you are satisfied with the pull request, before it removes Scaffold's own files and hands the pull request to you to merge. Approving the roadmap (Gate 2) is what authorises the agent to create the issues and change the repository's settings, and issues cannot be deleted through the API, so any made from a roadmap you later change stay for you to close. The agent hands you any step its credential is refused, with the command to run or the settings page to visit.
+Twinseed compares two versions of a coding-agent harness that differ in one declared behaviour, on the same maintenance tasks, with the model and budgets held fixed. It grades every patch independently, against checks the agent never saw. It reports pass rate and cost side by side, with task-level uncertainty, so that a regression is as easy to see as a win.
 
-## What the first session delivers
+Twinseed is the evaluation part of the Grovework Labs flagship trio. It drives Latticevine's agent workflow, and it checks Briarhedge's approval gateway with six governance cases that count committed effects from the writer's own records, never from what the agent says.
 
-The full list, with how each item is checked, is in [`scaffold/DELIVERABLES.md`](scaffold/DELIVERABLES.md). In short:
+## Architecture
 
-- a product specification, `docs/PRODUCT.md`;
-- a stack decision, `docs/adr/0001-<slug>.md`, made by comparing your idea with real projects in its domain;
-- a roadmap, `docs/ROADMAP.md`, with a `v1.0.0` milestone, one epic per phase and sub-issues on GitHub, starting with the code scaffold;
-- a product README, `AGENTS.md` with its Claude Code and Copilot entry points, `CONTRIBUTING.md`, `SECURITY.md`, a license, and issue and pull request templates;
-- workflows that check pull request conventions, scan for secrets and run CodeQL, and Dependabot for GitHub Actions;
-- a `Protect main` ruleset; merge settings that squash with the pull request title, allow no merge commits and delete merged branches; and GitHub's security features, wherever GitHub offers them to the repository;
-- one docs pull request carrying the files above, opened after the GitHub setup, with a readiness report that covers both.
+```mermaid
+flowchart LR
+    Tasks["Task pack +<br>pinned parcel-desk tag"] --> Runner["Paired schedule<br>+ fresh workspaces"]
+    Runner --> Driver{"Driver"}
+    Driver -- scripted --> Rec["Attempt record + patch"]
+    Driver -- live --> LV["Latticevine workflow<br>on a local model"]
+    LV --> Rec
+    Rec --> Grader["Grader in a fresh container"]
+    Grader --> Ledger[("Ledger")]
+    Ledger --> MLflow[("MLflow")]
+    MLflow --> Export["Export"]
+    Export --> Report["DuckDB analysis<br>+ static report"]
+    Ledger -. "independent tally must agree" .-> Report
+```
 
-The session ends by removing Scaffold's own files, so none of them reach `main` when you merge.
+Each attempt runs in a fresh workspace built from a pinned copy of the Parcel Desk sample application, either through a scripted driver or through Latticevine's workflow on a local model. The grader applies the candidate patch to a clean base in its own container and runs the evaluator-only checks. Every event goes to an append-only ledger, from which MLflow, the export and the report are built. The components and the data model are in [docs/PRODUCT.md](docs/PRODUCT.md).
 
-## Requirements
+## Core Capabilities (`v1.0.0` Scope)
 
-- An AI coding agent that can run commands in the repository, and open web pages for the research.
-- The GitHub CLI, `gh`, signed in with write access to the repository. The repository's default branch is `main` and its issues are turned on; the agent checks both first.
-- Python 3.11 or later, for the setup tool, which uses only the standard library.
-- A public repository, for every protection. On the GitHub Free plan, GitHub offers rulesets, secret scanning with push protection, and code scanning only to public repositories, and it offers private vulnerability reporting only to public repositories on any plan. In a private repository, the first session records each feature GitHub declines as not available, and `SECURITY.md` states each gap and what covers it.
+When `v1.0.0` ships, Twinseed will:
 
-## What it will not do
+- **Qualify tasks** before scoring them. Each task's base must fail its intended check, two differently written correct patches must pass, and patches that delete a test or inject test configuration must fail.
+- **Refuse a comparison that changes two things.** Variants A and B may differ only in the one field the experiment manifest declares.
+- **Run paired, order-balanced attempts.** The scripted driver tests the evaluator. Latticevine's workflow, on a pinned local model, measures a live agent.
+- **Grade independently** in a fresh container. A pass needs every required check to have run and passed.
+- **Run six governance cases** against local doubles in CI and against the real Latticevine and Briarhedge adapters. A duplicate preview fails a case even when every receipt check passes.
+- **Account for every attempt** in a crash-safe ledger, with timeouts counted as failures and infrastructure retries kept.
+- **Report pass rate and tokens per attempt side by side,** each with a task-level bootstrap interval and an exact sign-flip test. The recommendation follows a protocol frozen before the held-out study, and "inconclusive" is a valid answer.
+- **Rebuild the report offline** from the published archive, with no model and no network.
+- **Publish a held-out study** of how two ways of reporting a failed check to the agent affect cost and task completion: 12 tasks and 240 attempts.
 
-- Write product code, build files or language CI. They come with the first sub-issue of `v0.1.0`, once the stack is decided.
-- Merge or approve the pull request. You review it and merge it.
+## Tech Stack
 
-## Working on Scaffold itself
+- **Language and tooling:** Python 3.12 or later, managed with uv.
+- **Data models:** Pydantic.
+- **Shared messages:** validated with `jsonschema` against the pinned `parcel-desk` schemas.
+- **Isolation:** Docker and Git, driven through their command lines.
+- **Grading:** pytest, reading JUnit XML reports.
+- **Records:** an append-only JSON Lines ledger.
+- **Tracking:** MLflow on a local SQLite file.
+- **Analysis:** DuckDB, with the statistics in standard-library Python.
+- **Report:** Jinja2.
+- **CI:** GitHub Actions.
+- **The live study:** Qwen3-Coder-30B-A3B-Instruct, served by llama.cpp on one Apple Silicon Mac.
 
-Read [`scaffold/dev/README.md`](scaffold/dev/README.md). The `scaffold/dev/` directory is removed at the start of every first session.
+The reasons are in [ADR-0001](docs/adr/0001-synchronous-python-docker-grader-jsonl-ledger-mlflow-duckdb.md).
+
+## Documentation
+
+- [Product specification](docs/PRODUCT.md)
+- [Roadmap to `v1.0.0`](docs/ROADMAP.md)
+- [Stack decision (ADR-0001)](docs/adr/0001-synchronous-python-docker-grader-jsonl-ledger-mlflow-duckdb.md)
+- [Agent guide](AGENTS.md)
+- [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
+
+## License
+
+MIT. See [LICENSE](LICENSE).

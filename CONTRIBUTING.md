@@ -50,7 +50,14 @@ A pull request from such a branch closes no issue.
 
 > Automated dependency bots (`dependabot/*`, `renovate/*`) are automatically exempted by CI.
 
-<!-- scaffold:write documents.md#contributing-branch-examples -->
+**Examples:**
+
+- `chore/2-scaffold-repository-and-ci`: the scaffold sub-issue, "Scaffold the repository, dev environment and CI"
+- `feat/5-grade-a-candidate-patch`: the sub-issue "Grade a candidate patch in a fresh container"
+- `feat/10-record-attempts-in-a-crash-safe-ledger`: the sub-issue "Record attempts in a crash-safe ledger"
+- `fix/48-keep-tokens-of-timed-out-attempts`: a bug fix with its own sub-issue
+- `docs/clarify-task-qualification-guide`: a documentation change with no sub-issue; its pull request closes no issue
+- `release/15-release-v0.1.0`: the release sub-issue "Release v0.1.0 with the scripted demo"
 
 ---
 
@@ -67,7 +74,13 @@ Use `!` before `:` (e.g., `feat(api)!: ...`) for breaking changes.
 
 > **Enforced automatically:** The `PR Conventions` GitHub Actions workflow validates both the branch name and PR title on every pull request.
 
-<!-- scaffold:write documents.md#contributing-title-examples -->
+**Examples:**
+
+- `feat(grader): grade a candidate patch in a fresh container`
+- `fix(tracking): keep the tokens of attempts that hit the time cap`
+- `docs(tasks): explain how to write and qualify a new task`
+- `ci: run the scripted suite and the governance cases on every pull request`
+- `feat(runner)!: require a pinned output-token budget in every manifest`
 
 ---
 
@@ -91,7 +104,18 @@ Before requesting review or merging a PR, verify:
 2. PR links its one sub-issue with `Closes #N`, or `Refs #N` if a later PR will complete it.
 3. Tests cover both happy paths and failure/edge cases, and pass.
 
-<!-- scaffold:write documents.md#contributing-invariants -->
+4. **Twinseed invariants** (when the change touches code, tasks or workflows):
+   - A manifest whose variants differ in more than the declared field, model budgets included, is still refused (`AGENTS.md` invariant 1).
+   - A live attempt whose record does not report what ran, or reports another variant's revision, failed-check setting or model, is still rejected (invariant 2).
+   - Every task touched still holds a qualification record for its current digests and grader image, and the cheating candidates still fail (invariant 3).
+   - No evaluator-only check, correct patch or cheating candidate can reach a workspace or the agent's tools (invariant 4).
+   - The grader still runs the checks from their own directory, with their own configuration and with plugin autoloading off (invariant 5).
+   - A pass still needs every required case run and passed, agreeing with the exit status, and a grader fault re-grades the stored patch rather than rerunning the agent (invariant 6).
+   - Committed effects are still counted only from the writer's preview listing, and the duplicating double still fails its case (invariant 7).
+   - Ledger events are still appended, never edited, with the started event before the driver and the finished event after the bundle and report are on disk (invariant 8).
+   - Timeouts still count as failures with their tokens, missing tokens are still unavailable rather than zero, and infrastructure retries still keep both records (invariant 9).
+   - The report still rebuilds from the export alone and agrees with the ledger tally, and no fix edits either side by hand (invariant 10).
+   - A held-out study still refuses to start without the protocol's digest and pushed commit, and the verdict still comes only from the protocol's rule (invariant 11).
 
 ---
 
@@ -103,4 +127,12 @@ Before requesting review or merging a PR, verify:
 - `v1.0.0-rc.1`: Feature-complete release candidate for final testing and sign-off.
 - `v1.0.0`: General Availability release with the backwards-compatibility guarantees below.
 
-<!-- scaffold:write documents.md#contributing-compatibility -->
+From `v1.0.0`, within each major version:
+
+- **Command line:** the documented `twinseed` subcommands and options keep their names and meaning.
+- **Experiment files:** a manifest, protocol or task file that is valid for one `v1.x` release stays valid, with the same meaning, for every later `v1.x` release.
+- **Archives:** a ledger and export published by any `v1.x` release rebuild into the same report with every later `v1.x` release, and the export's columns keep their names and meaning.
+- **MLflow layout:** the mapping of study, comparison and attempt onto experiments, parent runs and child runs, and the names of the tags and metrics Twinseed logs, stay the same.
+- **Outcomes:** pass rate, tokens per attempt and the adoption rule keep their definitions.
+
+The shared messages follow `parcel-desk`'s version markers, not Twinseed's version. A change that breaks any of the surfaces above waits for the next major version and is marked with `!` in its pull request title.
