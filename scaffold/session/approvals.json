@@ -1,0 +1,15 @@
+{
+  "gates": {
+    "1": {
+      "text": "Approve Gate 1",
+      "by": "groveworklabs",
+      "at": "2026-12-15T21:24:29Z"
+    },
+    "2": {
+      "text": "Approve Gate 2",
+      "by": "groveworklabs",
+      "at": "2026-12-15T21:28:43Z"
+    }
+  },
+  "confirmations": {}
+}

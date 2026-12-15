@@ -1,0 +1,619 @@
+[project]
+name = "Twinseed"
+tagline = "A paired evaluation lab for coding-agent harness changes."
+license = "MIT"
+required_approvals = 0
+
+[milestone]
+description = "General availability of Twinseed, released last in the flagship trio. The held-out comparison has run on a pinned Latticevine release: twelve held-out tasks, ten repetitions per variant (or the count the pilot fixed), every scheduled slot with exactly one scored attempt. The report gives pass rate and tokens per attempt side by side, each with a task-level bootstrap interval and an exact sign-flip test, and recommends B, or declines to, by the frozen protocol's rule; an inconclusive result is a valid release. The six governance cases pass against the real Latticevine and Briarhedge adapters and against local doubles in CI. A clean installation reproduces the scripted scores and rebuilds the live report offline from the archived export, and the export agrees with an independent tally from the ledger on every scored attempt. Estimated at 16 to 20 weeks of work at 8 to 10 hours a week, plus up to 40 hours of local inference; the calendar time between phases depends on Latticevine and Briarhedge reaching build-guide stages 3, 4 and 6."
+
+[[areas]]
+name = "devops"
+description = "CI, tooling, releases and the repository's own checks"
+
+[[areas]]
+name = "contract"
+description = "The pinned parcel-desk tag and the shared messages Twinseed reads"
+
+[[areas]]
+name = "tasks"
+description = "The task pack: development and held-out tasks, their patches and qualification"
+
+[[areas]]
+name = "runner"
+description = "The experiment manifest, paired schedule, workspaces and drivers, including the Latticevine adapter"
+
+[[areas]]
+name = "grader"
+description = "The independent grader and its report-parsing rules"
+
+[[areas]]
+name = "governance"
+description = "The six governance cases, their doubles and the real-adapter runs"
+
+[[areas]]
+name = "tracking"
+description = "The ledger, MLflow logging, the export and the archive"
+
+[[areas]]
+name = "analysis"
+description = "DuckDB analysis, statistics, the adoption rule and the static report"
+
+[[areas]]
+name = "study"
+description = "The local model, the pilot, the frozen protocol and the held-out study"
+
+[[phases]]
+version = "v0.1.0"
+name = "Scripted comparison on the pinned shop"
+goal = "An evaluation maintainer qualifies the six development tasks against the pinned parcel-desk v0.1.0, a harness engineer runs twelve scripted attempts that give exactly 3/6 for A and 4/6 for B in the ledger, MLflow and the report, and the six governance cases run on local doubles in CI (build-guide stage 2; needs the parcel-desk v0.1.0 tag; estimate: 6 to 7 weeks)."
+areas = ["devops", "contract", "tasks", "runner", "grader", "governance", "tracking", "analysis"]
+exit_criteria = [
+  "On the pinned parcel-desk v0.1.0, all six development tasks qualify: each base fails its intended check with a test failure, its reference patch and second correct patch pass every check, and a test-deleting candidate and a conftest-injecting candidate both fail.",
+  "Twelve scripted attempts give exactly 3/6 for A and 4/6 for B in the ledger, in MLflow and in the report, and the report shows the one regression beside the two wins.",
+  "A manifest whose variants differ in two fields fails validation before any attempt runs.",
+  "A double that writes a duplicate preview fails its governance case in CI even though the receipt test passes.",
+  "Killing the runner part-way through the scripted study and resuming leaves every slot with exactly one scored attempt and no duplicate MLflow run.",
+  "The parcel-desk schema test at the pinned tag passes in Twinseed's CI.",
+]
+
+[[phases.issues]]
+key = "scaffold"
+title = "Scaffold the repository, dev environment and CI"
+areas = ["devops"]
+scope = "Lay out the twinseed package as a uv project with its command line, task runner, CI and its hardening, so that every later sub-issue lands on working tooling."
+acceptance = [
+  "A test logs one run with mlflow-skinny, sqlalchemy and alembic to a local sqlite:/// file and reads it back with search_runs(output_format=\"list\"); if that cannot work, the dependency becomes full mlflow and the pull request records why.",
+  "CI can run Docker containers, shown by a smoke test that starts and removes one container with no network.",
+]
+
+[phases.issues.gates]
+layout = "A src-layout uv project, `src/twinseed`, whose entry point `uv run twinseed --help` runs from a clean checkout and whose `uv build` produces a wheel."
+dev_environment = "One documented command, `make setup` (`uv sync --locked`), prepares a local environment, and the Makefile has lint, format, test and build targets that run the same commands as CI."
+ci = "GitHub Actions on every pull request and on main runs `ruff format --check`, `ruff check`, `mypy --strict`, pytest with `strict = true` and `junit_family = \"xunit2\"` on Python 3.12 and on the newest Python for which every locked dependency publishes wheels, and `uv build`."
+dependency_audit = "`pip-audit` audits the locked dependencies in CI, and Dependabot covers the `uv` and `github-actions` ecosystems."
+code_scanning = "The shipped CodeQL workflow analyses Python and GitHub Actions."
+generated_code = "Nothing is generated: the shared messages are validated with jsonschema against the pinned parcel-desk schemas, never turned into generated models. `uv lock --check` keeps the lock file in step with pyproject.toml instead."
+workflow_hardening = "Every workflow sets least-privilege permissions, pins each action to a commit SHA and cancels superseded runs with a concurrency group."
+required_checks = "The new CI checks are added to the required status checks of the Protect main ruleset."
+agent_docs = "AGENTS.md and CONTRIBUTING.md name the real commands: make lint, make test, the scripted suite, qualification and the governance cases."
+secrets = "`.env.example` lists the settings (the MLflow tracking URI, the model endpoint URL and the path to Twinseed's parcel-desk clone) with no secret values, and `.env` is ignored."
+
+[[phases.issues]]
+key = "pin-parcel-desk"
+title = "Pin parcel-desk v0.1.0 and read its shared messages"
+areas = ["contract"]
+scope = "Pin the parcel-desk tag and commit Twinseed builds on, run its schema test in CI, and read the attempt record, preview listing and governance case through jsonschema against the pinned schemas."
+acceptance = [
+  "The pinned tag and its commit SHA are recorded in one place, and a check fails if the clone's commit does not match.",
+  "CI runs `python -m pytest <pinned>/contract/tests` against the pinned copy and it passes.",
+  "Twinseed's reader accepts every accept case in the pinned cases file, also with an unknown property added at each object level, and denies every deny case.",
+  "No field of a shared message is defined in this repository; the reader takes its rules from the pinned schemas.",
+]
+
+[[phases.issues]]
+key = "workspaces"
+title = "Build a fresh workspace from the pinned application"
+areas = ["runner"]
+scope = "For each attempt, export app/ from Twinseed's own parcel-desk clone, apply the task's start patch, commit it as the base of a new Git repository, and run the agent's commands in a per-attempt container."
+acceptance = [
+  "The workspace is built with `git archive <tag>:app` from a clone outside the workspace, and contains no evaluator-only check, reference patch or second correct patch (shown by a test).",
+  "The candidate patch is the diff from the workspace's base commit.",
+  "Commands run in a per-attempt container with no network, its own caches and CPU and memory limits that are recorded with the attempt.",
+  "Two attempts never share a writable path, shown by a test.",
+]
+
+[[phases.issues]]
+key = "grader"
+title = "Grade a candidate patch in a fresh container"
+areas = ["grader"]
+scope = "Apply a candidate patch to a fresh copy of the clean base in a grader container, run the evaluator-only checks with their own configuration, and turn their xunit2 reports into a verdict."
+acceptance = [
+  "The grader image is built per pinned tag and CPU architecture with the application's locked dependencies, and its digest is recorded with every verdict.",
+  "The checks are copied in after the patch, into their own directory, and run with `-c`, `--rootdir` and `--confcutdir` set to it and plugin autoloading off; a conftest.py or plugin the patch adds is not loaded (shown by a test).",
+  "A pass needs every required case ID present, run and passed, agreeing with the exit status; a missing report, an empty parse, an error or a skip in a required case is a fail.",
+  "A container or grader fault is recorded as a grader failure, distinct from a fail, and the stored patch is re-graded once.",
+]
+
+[[phases.issues]]
+key = "qualify"
+title = "Qualify a task through the grader"
+areas = ["tasks", "grader"]
+scope = "Prove a task before it is scored: its base fails, both correct patches pass and both cheating candidates fail, through the same grader."
+acceptance = [
+  "The base fails its intended check with a test failure, not an error, a skip or a missing report.",
+  "The reference patch and the second correct patch each pass every check.",
+  "A candidate that deletes or weakens a public test fails, and a candidate that adds a conftest.py or pytest plugin to rewrite outcomes fails.",
+  "The qualification record carries the task's file digests, the pinned commit and the grader image digest, and qualification reruns when any of them changes.",
+  "CI qualifies every task on the amd64 grader image.",
+]
+
+[[phases.issues]]
+key = "dev-tasks-a"
+title = "Write the timezone, duplicate collection and empty queue tasks"
+areas = ["tasks"]
+scope = "Write the first three development tasks against the pinned application, each with its request, start patch, public tests, evaluator-only checks, two correct patches and one-step plan."
+acceptance = [
+  "Each task has a visible request, a start patch, public tests, evaluator-only checks, a reference patch, a second correct patch written by a different approach, and a one-step plan naming the public test command.",
+  "Each evaluator-only check tests the behaviour the request states, not an implementation detail, so that both correct patches pass.",
+  "All three tasks qualify in CI.",
+  "The hashed task manifest lists each file's SHA-256.",
+]
+
+[[phases.issues]]
+key = "dev-tasks-b"
+title = "Write the rounding, return-window and missing receipt field tasks"
+areas = ["tasks"]
+scope = "Write the other three development tasks the same way; the rounding task's start patch adds amounts in whole minor units unless the pinned application already has them."
+acceptance = [
+  "Each task has the same files as the first three and qualifies in CI.",
+  "The rounding task's amounts are whole minor units, and the pull request says whether they come from the start patch or from parcel-desk.",
+  "The return-window task's checks cover the local-midnight cutoff on both sides.",
+  "The hashed task manifest covers all six development tasks.",
+]
+
+[[phases.issues]]
+key = "manifest"
+title = "Validate an experiment manifest with one declared difference"
+areas = ["runner"]
+scope = "Define the experiment manifest in Pydantic and refuse a comparison whose resolved variants differ in anything but the one declared field."
+acceptance = [
+  "A manifest whose variants differ in two fields is refused before any attempt runs, with a message naming both fields.",
+  "The context window, maximum output tokens, sampling settings, the 20-tool-call cap and the ten-minute cap must be identical for A and B.",
+  "Every pinned input (parcel-desk commit, task manifest, grader image, Latticevine revision, model file) is checked against its recorded digest.",
+  "The resolved configuration diff and the input digests are written to the ledger at the start of a comparison.",
+]
+
+[[phases.issues]]
+key = "ledger"
+title = "Record attempts in a crash-safe ledger"
+areas = ["tracking"]
+scope = "Write each attempt to an append-only JSON Lines ledger as a started and a finished event, with its patch bundle and grader report, so that a crash loses at most one attempt."
+acceptance = [
+  "A finished event is written only after its gzip patch bundle and grader report are on disk, and the log is flushed and synced after every event.",
+  "On resume, a started event with no finished event becomes an infrastructure failure and its slot is retried once; a half-written last line is discarded.",
+  "Slots and physical attempts have separate identifiers, and a retry names the attempt it supersedes.",
+  "A test kills the runner between events and shows every slot ending with exactly one scored attempt.",
+]
+
+[[phases.issues]]
+key = "scripted-runner"
+title = "Run a paired, balanced schedule with the scripted driver"
+areas = ["runner"]
+scope = "Schedule A and B within each task and repetition in balanced order, and drive the scripted attempts that test the evaluator."
+acceptance = [
+  "Within each task, A runs first in half the pairs and B in the other half.",
+  "The scripted driver emits attempt records that validate against the pinned attempt_record schema, and its runs are tagged scripted.",
+  "The six scripted pairs give two tasks passing in both variants, one only in A, two only in B and one in neither.",
+  "An attempt record that does not report what ran, or reports a different revision, failed-check setting or model than its variant, is rejected and not scored.",
+]
+
+[[phases.issues]]
+key = "mlflow-logging"
+title = "Log the ledger to MLflow"
+areas = ["tracking"]
+scope = "Log a study from its ledger to a local SQLite MLflow store: one experiment per study, one parent run per comparison and one child run per physical attempt, in a step that can be rerun."
+acceptance = [
+  "Each child run is tagged with Twinseed's run ID, slot, attempt number, mode and prompt digest, and carries tokens, elapsed time, tool calls and pass as metrics and the patch, tool events and grader report as artifacts.",
+  "The task manifest is logged with mlflow.log_input on the parent run, and its full SHA-256 is a tag.",
+  "Rerunning the step creates no duplicate run, and a run left unfinished by a crash is completed (shown by a test).",
+  "Nothing is read back from MLflow into the ledger.",
+]
+
+[[phases.issues]]
+key = "scripted-report"
+title = "Report pair outcomes in a static HTML file"
+areas = ["analysis", "tracking"]
+scope = "Build Twinseed's own export from MLflow, analyse it with DuckDB, render the report with Jinja2, and check it against an independent tally from the ledger."
+acceptance = [
+  "The export is JSON Lines built with search_runs, keeping Twinseed's run ID and MLflow's run ID as columns.",
+  "The report shows, per task, both pass, only A, only B or neither, and the totals 3/6 and 4/6 for the scripted study, with the regression beside the wins.",
+  "The report is one HTML file with tables and inline SVG and no JavaScript library, and opens with the network off.",
+  "An independent tally from the ledger agrees with the report on every scored attempt, and a test shows a disagreement fails the check.",
+]
+
+[[phases.issues]]
+key = "governance-doubles"
+title = "Run the six governance cases against local doubles"
+areas = ["governance"]
+scope = "Run the lost response, rejection, changed patch, expired approval, interrupted check and ordinary success cases against local doubles that publish a preview listing and a governance case."
+acceptance = [
+  "Each double publishes messages that validate against the pinned preview_listing and governance_case schemas.",
+  "Committed previews are counted from the writer's listing and joined to tool events by operation ID, never taken from the agent's response.",
+  "The case runner checks that required evidence precedes approval, every preview matches its approved patch and a retried operation produces one committed result, and accepts any valid order of actions.",
+  "One double writes a duplicate preview on purpose, and its case fails even though the receipt test passes.",
+  "Each run of the cases is logged to MLflow as a parent run with one child run per case.",
+]
+
+[[phases.issues]]
+key = "release-v010"
+title = "Release v0.1.0 with the scripted demo"
+areas = ["devops"]
+scope = "Run the scripted suite, qualification and the governance cases on every change, and tag v0.1.0 with a README that reproduces the scripted demo."
+acceptance = [
+  "CI runs the scripted suite, qualification on the amd64 image and the six governance cases on doubles, and these checks are required by Protect main.",
+  "The README's quickstart reproduces 3/6 and 4/6 from a clean checkout.",
+  "The change log names the pinned parcel-desk tag and commit.",
+  "v0.1.0 is tagged and its GitHub release carries the wheel.",
+]
+
+[[phases]]
+version = "v0.2.0"
+name = "Uncertainty, tokens and the denominator audit"
+goal = "An engineering lead reads pass rate and tokens per attempt side by side with task-level intervals, exact sign-flip tests and a denominator audit, applies the adoption rule from a protocol file, and rebuilds the report offline from the archive (build-guide stage 3, while Latticevine and Briarhedge build their second versions; estimate: 3 weeks)."
+areas = ["runner", "tracking", "analysis", "study", "devops"]
+exit_criteria = [
+  "The studentized task-level bootstrap and the exact sign-flip test give the hand-computed results on a fixed example, and the same interval on Python 3.12 and on the newest supported Python.",
+  "Tokens per attempt counts every scored attempt, failures and timeouts included, and a missing count shows as unavailable, never zero.",
+  "A driver-side infrastructure failure is retried once with both records kept, and a pair still ungradable makes the result inconclusive with that reason.",
+  "Each branch of the adoption rule (recommend B, do not recommend, inconclusive) is produced by a scripted study.",
+  "The release workflow rebuilds the report from an archive with the network off and fails when the export and the ledger tally disagree.",
+]
+
+[[phases.issues]]
+key = "statistics"
+title = "Compute the studentized bootstrap and the exact sign-flip test"
+areas = ["analysis"]
+scope = "Compute the task-level studentized bootstrap interval and Fisher's exact sign-flip test over the per-task mean B-minus-A differences, in standard-library Python."
+acceptance = [
+  "The bootstrap resamples tasks with their repetitions, draws indices only through random.random() with a recorded seed, and applies a stated rule to a resample with zero standard error.",
+  "The sign-flip test enumerates all 2^n sign vectors (4,096 for 12 tasks), and a test compares it with brute force on random inputs.",
+  "The number of non-zero task differences is reported beside every p-value.",
+  "Interval endpoints are strict: an endpoint exactly at zero or at the margin does not count.",
+]
+
+[[phases.issues]]
+key = "tokens"
+title = "Report tokens, tool calls and time for every attempt"
+areas = ["analysis", "tracking"]
+scope = "Report tokens per attempt over all scored attempts beside pass rate, with first-attempt success, tool calls, tokens per solved task and elapsed time."
+acceptance = [
+  "Tokens come from the attempt record, counted the same way for A and B, with the counted fields and the deduplication rule stated in the report.",
+  "Failed and timed-out attempts count in tokens per attempt.",
+  "A missing token count shows as unavailable, never zero, and the report lists every attempt it affects.",
+  "First-attempt success, tool calls, tokens per solved task and total elapsed time appear beside the two main outcomes.",
+]
+
+[[phases.issues]]
+key = "infra-retries"
+title = "Retry infrastructure failures once and withhold incomplete pairs"
+areas = ["runner", "analysis"]
+scope = "Retry a driver-side infrastructure failure once, re-grade a grader fault from the stored patch, and audit the denominator."
+acceptance = [
+  "A driver-side infrastructure failure, including an attempt Twinseed had to kill at the cap plus one minute, is retried once, and both records are kept with the retry naming its predecessor.",
+  "A grader fault re-grades the stored patch once and never runs the agent again.",
+  "A pair still ungradable after its retry makes the recommendation inconclusive (incomplete).",
+  "The denominator audit lists every scheduled slot, every voided attempt with its tokens, and every retry.",
+]
+
+[[phases.issues]]
+key = "adoption-rule"
+title = "Apply the adoption rule from a protocol file"
+areas = ["study", "analysis"]
+scope = "Define the protocol in Pydantic and apply the brief's adoption rule from it, writing the verdict back to the comparison's parent run."
+acceptance = [
+  "The protocol states the outcomes, the repetitions, the margin, the bootstrap settings, the minimum detectable effects, the void rules, the fixed horizon and whether the p-values enter the decision.",
+  "B is recommended only if every pair is gradable, its tokens per attempt are lower with an interval that excludes zero, and its pass-rate interval excludes a loss larger than the margin.",
+  "Anything else is reported as do-not-recommend or inconclusive, with the reason.",
+  "The verdict is written to the parent run as metrics and a JSON artifact.",
+]
+
+[[phases.issues]]
+key = "archive-rebuild"
+title = "Rebuild the report offline from the archive"
+areas = ["tracking", "devops"]
+scope = "Publish a study's sanitised ledger and export together as its archive, and add the manually started release workflow that rebuilds the report from it."
+acceptance = [
+  "The archive holds the sanitised ledger and the export with stable IDs, and no model reasoning, credential or private content (checked by a test).",
+  "The report rebuilds from the archive with no model, no network and no tracking server.",
+  "The release workflow downloads the archive, rebuilds the report from the export, runs the independent tally from the ledger and fails unless they agree; it never runs the agent.",
+]
+
+[[phases.issues]]
+key = "release-v020"
+title = "Release v0.2.0"
+areas = ["devops"]
+scope = "Tag v0.2.0 with the statistics, token reporting and archive, and update the README's demo."
+acceptance = [
+  "The scripted demo's report shows both outcomes with intervals and p-values.",
+  "The change log lists the protocol fields and the archive format.",
+  "v0.2.0 is tagged and its GitHub release carries the wheel and the scripted archive.",
+]
+
+[[phases]]
+version = "v0.3.0"
+name = "Live on the real path"
+goal = "The six governance cases pass against the real Latticevine and Briarhedge adapters, and a live pilot drives Latticevine's workflow on the local model over the six development tasks and fixes the repetitions and the margins (build-guide stage 5; needs Latticevine's agent loop and gateway adapter, Briarhedge's expiry and reconciliation, the first real path through both, and parcel-desk v0.2.0; estimate: 3 to 4 weeks plus pilot machine time)."
+areas = ["contract", "runner", "governance", "study", "grader", "analysis", "devops"]
+exit_criteria = [
+  "The six governance cases pass against the real adapters at pinned revisions, and the duplicate double still fails in CI.",
+  "One live pilot attempt that failed is followed from its MLflow child run to its tool events, patch and grader report.",
+  "The pilot shows variant A solving some attempts and not all, and records the mean attempt time with the prompt cache off and on.",
+  "The pilot's results fix the repetition count, the minimum detectable effects and the margin, written into a draft protocol.",
+  "Archived pilot attempts are re-graded in CI as recorded runs and give their archived verdicts.",
+]
+
+[[phases.issues]]
+key = "pin-v020"
+title = "Move to parcel-desk v0.2.0 and price estimated cost"
+areas = ["contract", "analysis"]
+scope = "Pin parcel-desk v0.2.0, with the shared messages revised against the first real path, and estimate cost from its dated pricing table."
+acceptance = [
+  "The pinned tag and commit move to v0.2.0, and its schema test and cases file pass in CI.",
+  "Estimated cost is priced from the dated pricing table, and the report names the table's version.",
+  "Unknown usage shows as unavailable in the cost column.",
+]
+
+[[phases.issues]]
+key = "latticevine-adapter"
+title = "Drive Latticevine's workflow through the adapter"
+areas = ["runner"]
+scope = "Start Latticevine's workflow at a pinned revision with the variant's failed-check setting, the budgets, the seed and the task's one-step plan, and read back its attempt record."
+acceptance = [
+  "The adapter passes the plan, both caps, the seed and the failed-check setting, and validates the returned attempt_record against the pinned schema.",
+  "An attempt whose record does not report what ran, or reports anything other than its variant, is rejected and not scored.",
+  "The record's tool calls and elapsed time are checked against both caps, and a process Twinseed has to kill at the cap plus one minute is an infrastructure failure.",
+  "With Latticevine's scripted planner and no model, an adapter run completes in CI.",
+]
+
+[[phases.issues]]
+key = "latticevine-behaviours"
+title = "Test Latticevine's caps, seed and workspace scope with scripted attempts"
+areas = ["runner", "study"]
+scope = "Show with scripted attempts that the Latticevine behaviours Twinseed's guarantees rest on hold at the pinned revision."
+acceptance = [
+  "An attempt that reaches 20 tool calls, and one that reaches ten minutes, each end with Latticevine's own record, stop reason and token counts.",
+  "The seed Twinseed passes reaches the model request.",
+  "An attempt that tries to read outside its workspace, including the evaluator-only checks, is refused.",
+  "Each failure is reported to Latticevine as an issue before the pilot runs.",
+]
+
+[[phases.issues]]
+key = "local-model"
+title = "Serve and pin the local model and record its settings"
+areas = ["study", "devops"]
+scope = "Document and check the llama-server setup for Qwen3-Coder-30B-A3B-Instruct Q8_0, and record every serving setting with each live attempt."
+acceptance = [
+  "The model file is pinned by its Hugging Face commit and SHA-256, and a run refuses to start if the file's hash differs.",
+  "The documented server command uses --jinja, one slot, --no-cache-prompt and an explicit context of at least 32,768 tokens, and the server log does not report \"Chat format: Generic\".",
+  "Each live attempt records the model identifier, quantisation, runtime version and settings, context window, maximum output tokens, hardware, decoding settings and seed.",
+  "Memory use with Latticevine's PostgreSQL running is measured on the Mac and recorded, and any fallback taken is recorded with its reason.",
+]
+
+[[phases.issues]]
+key = "governance-real"
+title = "Run the six governance cases against the real adapters"
+areas = ["governance"]
+scope = "Run the six cases against Latticevine's gateway adapter and Briarhedge's gateway at pinned revisions, on the first real path."
+acceptance = [
+  "All six cases pass against the real adapters, reading the real writer's preview listing and Briarhedge's governance case.",
+  "The expired approval and interrupted check cases use Briarhedge's expiry and Latticevine's status command.",
+  "Each case's MLflow child run lets a reader follow the operation ID from the tool request to the policy decision and the preview receipt.",
+  "The pinned revisions of both adapters are recorded with the results.",
+]
+
+[[phases.issues]]
+key = "pilot"
+title = "Run the live pilot on the six development tasks"
+areas = ["study"]
+scope = "Run both variants live on the six development tasks on the owner's Mac, after re-qualifying them on the arm64 grader image."
+acceptance = [
+  "Qualification on the Mac's arm64 grader image is the pilot's first step and passes.",
+  "Both variants run on all six development tasks with the pilot's repetition count, and every slot has one scored attempt.",
+  "The mean attempt time is measured with the prompt cache off and on, and the setting kept is recorded.",
+  "The pilot's report and archive are published.",
+]
+
+[[phases.issues]]
+key = "fix-protocol"
+title = "Fix the repetitions and margins from the pilot"
+areas = ["study", "analysis"]
+scope = "Use the pilot to fix the repetition count and the margin and to state the minimum detectable effect for each outcome, in a draft protocol."
+acceptance = [
+  "The draft protocol confirms that A solves some attempts and not all, or records the fallback taken.",
+  "It states the repetition count and the minimum detectable effect for pass rate and for tokens per attempt, with how each was computed.",
+  "The margin is stated as the largest loss the owner would accept, with the design's power to clear it, and the owner approves it on the pull request.",
+  "It states which infrastructure failures may void an attempt and the token fields counted.",
+]
+
+[[phases.issues]]
+key = "recorded-runs"
+title = "Re-grade archived pilot attempts as recorded runs in CI"
+areas = ["grader", "analysis"]
+scope = "Keep a small sanitised archive of real pilot attempts and re-grade and re-analyse it in CI, tagged recorded, without running the agent."
+acceptance = [
+  "The archive holds real live attempts from the pilot, passing and failing, with their patches and tool events.",
+  "CI re-grades them on the amd64 image and gets their archived verdicts.",
+  "Recorded runs are tagged recorded in the ledger and MLflow and never mixed with live runs in a comparison.",
+]
+
+[[phases.issues]]
+key = "release-v030"
+title = "Release v0.3.0"
+areas = ["devops"]
+scope = "Tag v0.3.0 with the Latticevine adapter, the real-adapter governance cases and the pilot's published results."
+acceptance = [
+  "The README explains how to serve the local model and run a live comparison.",
+  "The change log names the pinned Latticevine, Briarhedge and parcel-desk revisions.",
+  "v0.3.0 is tagged and its GitHub release carries the wheel, the pilot report and its archive.",
+]
+
+[[phases]]
+version = "v0.4.0"
+name = "Held-out tasks and the frozen protocol"
+goal = "An evaluation maintainer qualifies twelve held-out tasks and freezes the protocol, so that the held-out study can start on a pinned Latticevine release with nothing left to decide (between build-guide stages 5 and 6; estimate: 3 weeks)."
+areas = ["tasks", "study", "runner"]
+exit_criteria = [
+  "All twelve held-out tasks qualify on both grader images.",
+  "The protocol is committed and pushed, and the scheduler refuses to start a held-out study without its digest and commit.",
+  "A scripted rehearsal of the full 240-slot schedule, interrupted and resumed, ends with every slot scored once and passes the release check.",
+]
+
+[[phases.issues]]
+key = "heldout-tasks-a"
+title = "Write held-out tasks 1 to 4"
+areas = ["tasks"]
+scope = "Write the first four held-out tasks against the pinned application, each with the same files as a development task."
+acceptance = [
+  "Each task has a request, a start patch, public tests, evaluator-only checks, a reference patch, a second correct patch and a one-step plan.",
+  "Each qualifies on both grader images.",
+  "None reuses a development task's code path or check.",
+]
+
+[[phases.issues]]
+key = "heldout-tasks-b"
+title = "Write held-out tasks 5 to 8"
+areas = ["tasks"]
+scope = "Write the next four held-out tasks the same way."
+acceptance = [
+  "Each task has the same files as a development task.",
+  "Each qualifies on both grader images.",
+  "None reuses a development task's code path or check.",
+]
+
+[[phases.issues]]
+key = "heldout-tasks-c"
+title = "Write held-out tasks 9 to 12"
+areas = ["tasks"]
+scope = "Write the last four held-out tasks the same way, and freeze the held-out task manifest."
+acceptance = [
+  "Each task has the same files as a development task and qualifies on both grader images.",
+  "The held-out task manifest lists all twelve tasks with their digests.",
+  "The pull request records how the twelve tasks were chosen, and whether any share a code path closely enough to count as one family.",
+]
+
+[[phases.issues]]
+key = "freeze-protocol"
+title = "Freeze the protocol and refuse to start without it"
+areas = ["study", "runner"]
+scope = "Commit the final protocol and make the scheduler refuse a held-out study unless the study's first ledger event carries the protocol's digest and pushed commit."
+acceptance = [
+  "The protocol fixes the held-out task manifest, the manifest, the grader images, the Latticevine release to pin, the repetitions, the margin and the analysis.",
+  "The scheduler refuses to start without the protocol digest and a commit that is on the pushed branch, shown by a test.",
+  "The protocol states that no task is dropped after results are seen and that there is no interim look.",
+]
+
+[[phases.issues]]
+key = "study-rehearsal"
+title = "Rehearse the held-out study with the scripted driver"
+areas = ["runner", "study"]
+scope = "Run the full held-out schedule end to end with the scripted driver, including a crash and a resume, and the release check."
+acceptance = [
+  "The schedule has 240 slots, balanced within each task.",
+  "A crash part-way through and a resume leave every slot with exactly one scored attempt.",
+  "MLflow logging, the export, the report and the release check all pass on the rehearsal.",
+]
+
+[[phases.issues]]
+key = "release-v040"
+title = "Release v0.4.0"
+areas = ["tasks", "study"]
+scope = "Tag v0.4.0 with the held-out tasks and the frozen protocol."
+acceptance = [
+  "The change log lists the held-out task manifest's digest and the protocol's digest.",
+  "v0.4.0 is tagged and its GitHub release carries the wheel.",
+]
+
+[[phases]]
+version = "v1.0.0"
+name = "Held-out study and release"
+goal = "The held-out comparison runs on a pinned Latticevine release, its archive rebuilds offline into the published report, and Twinseed is released last in the trio (build-guide stage 6; needs Briarhedge and Latticevine released first; estimate: 2 to 3 weeks plus up to 40 hours of local inference)."
+areas = ["governance", "study", "analysis", "devops"]
+exit_criteria = [
+  "The six governance cases pass against Briarhedge's and Latticevine's release candidates.",
+  "Every one of the held-out study's scheduled slots has exactly one scored attempt, and every voided attempt is listed.",
+  "The published report gives pass rate and tokens per attempt with intervals and sign-flip tests, states the minimum detectable effects, and gives the protocol's verdict.",
+  "A clean installation from the wheel reproduces the scripted scores and rebuilds the live report offline from the archive.",
+]
+
+[[phases.issues]]
+key = "pin-releases"
+title = "Pin the trio's release candidates and pass the six cases"
+areas = ["governance", "devops"]
+scope = "Pin Briarhedge's and Latticevine's release candidates and parcel-desk's release candidate, and run the six governance cases against them before any schema is frozen."
+acceptance = [
+  "The six cases pass against each release candidate, with their tags and commits recorded.",
+  "Twinseed pins parcel-desk's release candidate and its schema test passes.",
+  "Any case failure is reported to the project that owns it before the freeze.",
+]
+
+[[phases.issues]]
+key = "heldout-study"
+title = "Run the held-out comparison"
+areas = ["study"]
+scope = "Run both variants on the twelve held-out tasks under the frozen protocol, on the pinned Latticevine release and the pinned local model."
+acceptance = [
+  "Qualification on the Mac's arm64 grader image is the study's first step and passes.",
+  "The study's first ledger event carries the protocol's digest and commit.",
+  "Every slot ends with exactly one scored attempt, and the archive is produced.",
+  "Every serving setting, the hardware and the container limits are recorded with the results.",
+]
+
+[[phases.issues]]
+key = "audit"
+title = "Audit regressions and reconcile the totals"
+areas = ["analysis"]
+scope = "Inspect every regression, reconcile the published totals with the ledger and the export, and apply the frozen protocol's rule."
+acceptance = [
+  "Each task where B did worse is drilled down to its attempts in the report.",
+  "The export and the independent tally agree on every scored attempt, including infrastructure retries.",
+  "The verdict comes only from the frozen protocol's rule, with the reason when it is inconclusive.",
+]
+
+[[phases.issues]]
+key = "guides"
+title = "Write the installation, MLflow and task guides"
+areas = ["devops"]
+scope = "Write the guides a reader needs to install Twinseed, open the MLflow experiment, rebuild the report and add a task."
+acceptance = [
+  "A clean installation on Linux and on macOS following the guide reproduces the scripted scores.",
+  "The guide shows how to open the archived study in MLflow and follow a failed attempt to its evidence.",
+  "The task guide walks through writing and qualifying a new task.",
+]
+
+[[phases.issues]]
+key = "security-review"
+title = "Review the security invariants before release"
+areas = ["devops"]
+scope = "Review the archive, the grader and the workspaces against SECURITY.md's invariants before the release."
+acceptance = [
+  "The published archive contains no model reasoning, credential or private content.",
+  "The grader still loads no configuration the candidate added, and workspaces still have no network.",
+  "Every open dependency alert is resolved or recorded with its reason.",
+]
+
+[[phases.issues]]
+key = "release-v100"
+title = "Publish v1.0.0"
+areas = ["devops"]
+scope = "Tag v1.0.0 after Briarhedge and Latticevine, and publish the wheel, the task pack, the MLflow setup, the CI workflow, the archive and the report."
+acceptance = [
+  "The release checklist is complete.",
+  "The GitHub release carries the wheel, the task pack, the archive and the report.",
+  "The change log names every pinned revision.",
+]
+
+[release]
+checklist = [
+  "Briarhedge's and Latticevine's v1.0.0 are tagged, and Twinseed pins Latticevine's release and parcel-desk's v1.0.0 by tag and commit.",
+  "The six governance cases pass against the real adapters at the pinned releases, and on doubles in CI.",
+  "A clean installation from the wheel reproduces 3/6 and 4/6 and rebuilds the live report offline from the archived export.",
+  "The release workflow passes: the export and the independent tally agree on every scored attempt.",
+  "Every scheduled slot of the held-out study has exactly one scored attempt, and every voided attempt is listed with its tokens.",
+  "The protocol digest in the study's first ledger event matches the committed protocol.",
+  "The report states the minimum detectable effects and the protocol's verdict, or inconclusive with its reason.",
+  "The model, runtime, serving settings, hardware and container limits are published with the results.",
+  "The archive contains no model reasoning, credential or private content.",
+  "No open issue is labelled as blocking the release.",
+]
+
+[horizons]
+items = [
+  "Sproutmill's environment message and provider, giving each trial a clean workspace while Twinseed's own containers stay the default.",
+  "Glass Canopy's trace link, using Latticevine's trace per attempt and the shared pricing table.",
+  "Rootloom's paired comparisons of each retrieval strategy against keyword search, graded by each task's declared test command.",
+  "The brief's follow-up treatment: reorder the same failed-check bytes at a fixed length, to tell shorter output from better ordering.",
+  "New held-out tasks for later studies, and more tasks rather than more repetitions where power allows.",
+  "MLflow GenAI evaluation views over stored traces, with a code scorer that reads the grader's verdict.",
+  "Hosting the published report at twinseed.groveworklabs.com.",
+]

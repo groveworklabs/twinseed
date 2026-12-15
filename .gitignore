@@ -14,3 +14,23 @@ Thumbs.db
 
 # Scratch
 tmp/
+
+# Python, uv and the tools ADR-0001 chose (pytest, ruff, mypy)
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local MLflow stores (SQLite backend and artifact directories)
+mlflow.db
+mlflow.db-journal
+mlruns/
+mlartifacts/
+
+# Local model files: the pinned GGUF is downloaded and checked by SHA-256, never committed
+*.gguf
