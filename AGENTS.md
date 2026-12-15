@@ -126,7 +126,12 @@ Each invariant keeps one of the six guarantees in `docs/PRODUCT.md`, named in br
   - Times are stored in UTC.
   - Randomness uses a recorded seed, and bootstrap indices are drawn only through `random.random()`.
   - Errors from the agent, the grader and the infrastructure are recorded as three different outcomes, never merged.
-- **Verification before pushing.** There are no verification commands yet. The sub-issue "Scaffold the repository, dev environment and CI" in `v0.1.0` establishes them, and this section will list them.
+- **Verification before pushing.** CI runs the same Makefile targets, so run them first:
+  - `make setup` prepares the environment with `uv sync --locked`.
+  - `make lint` runs `uv lock --check`, `ruff format --check`, `ruff check` and `mypy` in strict mode. `make format` fixes what Ruff can.
+  - `make test` runs pytest in strict mode and needs Docker running. CI runs it on Python 3.12 and 3.15, the newest Python for which every locked dependency publishes wheels.
+  - `make build` builds the wheel, and `make audit` runs `pip-audit` on the locked dependencies.
+  - Three targets arrive with their sub-issues, and CI runs each: `make scripted-suite`, the twelve scripted attempts (#11 and #13); `make qualify`, task qualification (#6); and `make governance-cases`, the six governance cases on doubles (#14).
 
 ## 4. Git, Branch and Pull Request Workflow
 

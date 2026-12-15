@@ -2,7 +2,7 @@
 
 A paired evaluation lab for coding-agent harness changes.
 
-> **Status:** pre-release. The first session has set the direction, and `v0.1.0` (scripted comparison on the pinned shop) is next. There is no code yet: none of the capabilities below is available.
+> **Status:** pre-release. The first session has set the direction, and `v0.1.0` (scripted comparison on the pinned shop) is next. Only the package scaffold exists: none of the capabilities below is available yet.
 
 ## Why Twinseed?
 
