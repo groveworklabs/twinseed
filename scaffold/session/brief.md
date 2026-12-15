@@ -253,3 +253,11 @@ Open, for you to settle through the playbook: which local model and inference ru
 
 ## Questions and answers
 
+### Question 1: the license
+
+**Asked:** The brief states no license. Which license should Twinseed use? `parcel-desk` and `latticevine` chose MIT.
+
+**The owner's answer (15 December 2026):**
+
+> MIT
+
