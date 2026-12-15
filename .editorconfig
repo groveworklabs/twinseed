@@ -13,3 +13,10 @@ indent_style = tab
 
 [*.md]
 trim_trailing_whitespace = false
+
+[*.py]
+indent_size = 4
+
+[*.{patch,diff}]
+trim_trailing_whitespace = false
+insert_final_newline = false
