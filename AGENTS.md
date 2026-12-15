@@ -37,6 +37,7 @@ Boundaries:
   - The attempt record, the preview listing and the governance case are validated with `jsonschema` against the schemas of the pinned `parcel-desk` tag.
   - Never define, copy or generate their fields here. A change of shape is a `parcel-desk` change.
 - **Containers.** Workspace and grader containers run with no network. Every container is removed when its attempt or grading ends, on every path.
+- **Workspaces.** Never run Git on a workspace's own `.git`: the agent can rewrite its config, hooks and filters to run code on the host. Read the candidate patch through the attempt's private `base.git`, as `twinseed.workspace` does.
 - **Ruled out by ADR-0001.** Do not add any of these without a new ADR:
   - an async runtime, threads for attempts, or parallel attempts in a live study;
   - NumPy, pandas or SciPy as direct dependencies;
