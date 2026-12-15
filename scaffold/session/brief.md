@@ -261,3 +261,116 @@ Open, for you to settle through the playbook: which local model and inference ru
 
 > MIT
 
+## Confirmed playback
+
+As presented to the owner on 15 December 2026, after question 1.
+
+### 1. Product statement
+
+**Twinseed** is a paired evaluation lab for changes to a coding-agent harness. A harness engineer declares the one behaviour that differs between variant A and variant B. Twinseed runs both variants on the same maintenance tasks, against a pinned copy of Parcel Desk's application, and holds the model, task, tool permissions and budgets fixed. An independent grader checks each patch in a clean environment against maintainer-owned checks. MLflow links every attempt to its dataset, configuration, tool events and graded patch. The report shows which tasks improved and which regressed, what each variant cost, and whether the evidence supports adopting B.
+
+- **Who it is for:**
+  - harness engineers comparing one change;
+  - engineering leads weighing solved tasks against latency and tool calls;
+  - evaluation maintainers adding and qualifying tasks.
+- **Why it should exist:** a team that changes its instructions, its tools and its model in one afternoon cannot tell which change helped, whether easier tasks drove the gain, or which working cases now fail.
+- **What sets it apart:**
+  - It isolates one change; it does not rank models.
+  - It pairs A and B within each task and repetition and analyses them at the task level. "Inconclusive" is a valid result.
+  - It reports cost beside pass rate.
+  - It counts committed effects from the writer's own listing, never from what the agent says.
+- **In the flagship trio,** it owns independent grading, MLflow lineage and CI checks. Its first useful proof is to detect a duplicated preview even when every receipt assertion passes.
+
+### 2. What `v1.0.0` means
+
+Twinseed is generally available when you can observe all five of these:
+
+1. **A clean installation reproduces the scripted scores.** The six scripted pairs give exactly 3/6 for A and 4/6 for B, in MLflow and in the report. The same installation rebuilds the live report from the archived MLflow export, offline and with no paid model.
+2. **The held-out comparison has run.**
+   - It used both variants of Latticevine's workflow, at a pinned Latticevine release, on 12 held-out tasks.
+   - It used the repetition count that the pilot fixed. The plan is ten per variant, or 240 attempts.
+   - Every attempt is accounted for, including infrastructure retries.
+   - The MLflow export agrees with the independently rebuilt report on every scored attempt.
+3. **The report shows pass rate and tokens per attempt side by side.** Each has a task-level 95% bootstrap interval and an exact sign-flip test. The report recommends B, or declines to, by the release gate's rule. An inconclusive result is a valid release.
+4. **The six governance cases pass,** against the real Latticevine and Briarhedge adapters, and against local doubles on every change in CI. A deliberate duplicate preview fails in CI even when the receipt test passes.
+5. **It is released after Briarhedge and Latticevine.** The release contains licensed source, a wheel, the task pack, the MLflow setup, the CI workflow and the report.
+
+### 3. Constraints
+
+**Fixed, by your decisions:**
+
+- **The showcased stack:** Python, MLflow for experiment tracking, DuckDB for analysis, pytest for grading and GitHub Actions for CI.
+- **The live study.**
+  - Twinseed drives Latticevine's workflow at one pinned revision through an adapter.
+  - The variants differ only in how the workflow reports a failed check. A returns the start of the log. B returns the failing assertion and nearby stack frames. Both have the same 4 KiB limit, full-log handle and read tool.
+  - Twinseed keeps a scripted driver for its standalone checks.
+  - Latticevine owns the trio's one agent loop.
+- **The evaluation design in the brief's release gate.**
+  - The pilot on the six development tasks fixes the repetition count and the margins.
+  - The plan is ten repetitions per variant on 12 held-out tasks: 240 attempts and up to 40 hours of serial agent time.
+  - Pass rate and tokens per attempt are reported side by side, each with a bootstrap interval and a sign-flip test.
+  - Adoption follows the brief's rule.
+- **Tasks are patches against a pinned tag of `parcel-desk`'s application.**
+  - An agent's checkout is an export of `app/` with no git history.
+  - The task files stay in Twinseed, each with a one-step plan naming the public test command.
+  - Check reports are JUnit XML in pytest's `xunit2` family, as `parcel-desk` settled.
+- **Committed results are counted from the writer's preview listing.** One double writes a duplicate on purpose.
+- **The six governance cases run in two phases.** They run on local doubles in Twinseed's first version, and against the real adapters before any schema in the trio is frozen. Twinseed is released last in the trio.
+- **Twinseed decides four messages, but they live in `parcel-desk`.** They are the preview listing, the attempt record and the governance case, and later Sproutmill's environment message. Their shapes are settled under `parcel-desk` issue #10. This repository refers to them by name and does not define their fields.
+- **Everything else in the brief and the build guide's contract table, as written.** This includes:
+  - one declared treatment difference;
+  - per-attempt caps of 20 tool calls and ten minutes, with identical model budgets;
+  - fresh workspaces with the grader's files kept out;
+  - timeouts counted as failures;
+  - one retry for an infrastructure failure, and no recommendation while a pair is incomplete;
+  - every run tagged scripted, recorded or live;
+  - no paid model needed to inspect the evaluator, verify scoring or reproduce the sample report;
+  - the published model details: identifier, quantization, runtime, context window, hardware and decoding settings.
+
+**Open, for the research and ADR-0001:**
+
+- **The local model and inference runtime** for the pilot and the held-out study.
+- **How attempts map onto MLflow runs.** The brief proposes one experiment per study, a parent run per comparison and a child run per attempt. MLflow's current evaluation tooling is organised differently, so the research checks it.
+- **A second correct patch per task.** The research decides whether each task gets a second, differently written correct patch to test the grader.
+- **The remaining libraries.** The brief proposes asyncio, Pydantic, local containers with Git, NumPy, and Jinja2 with embedded charts. Each is a proposal for the research to test.
+- **Week estimates,** which the roadmap settles.
+
+### 4. Distribution, license and reviewers
+
+- **License:** open source under MIT, your answer to question 1, in the public repository `groveworklabs/twinseed`.
+- **Distribution:** `v1.0.0` publishes licensed source, a wheel, the task pack, the MLflow setup, the CI workflow and the report. The wheel goes on the GitHub release (assumption A3).
+- **Reviewers:** you are the only reviewer, so pull requests need no approvals (assumption A2).
+
+### 5. Non-goals
+
+- Ranking model providers, or claiming that one fixture suite represents all software engineering.
+- Using a model's confidence, or the number of passing agent-written tests, as the primary score.
+- Requiring a paid model to inspect the evaluator, verify scoring or reproduce the sample report.
+- An agent loop of its own. Twinseed drives Latticevine's.
+- Deciding the shape of a shared message in this repository. Those shapes live in `parcel-desk`.
+- A copy of Parcel Desk's application. Twinseed pins a tag of it.
+- Publishing private repository content or model reasoning.
+- The Sproutmill, Glass Canopy and Rootloom hooks before the trio's `v1.0.0`. Each comes later as a minor release.
+
+### Assumptions (mine, for you to correct)
+
+- **A1. Hardware.** The pilot and the held-out study run on this Mac: an Apple M5 Pro with 48 GB of unified memory, on macOS 26. The local model must fit on it.
+- **A2. Reviewers.** You are the only reviewer, as the build guide says one developer.
+- **A3. The wheel** is attached to the GitHub release and is not published to PyPI.
+- **A4. Where the live study runs.**
+  - The pilot and the held-out comparison run on your machine, started by a command. They do not run on a GitHub-hosted runner, because 40 hours of local inference won't fit on one at zero cost.
+  - The brief's "separate release job" in GitHub Actions checks the archived results: it rebuilds the report from the export and confirms that the totals reconcile. It does not run the agent.
+  - No self-hosted runner is used, because this is a public repository.
+- **A5. Held-out tasks.**
+  - They are written in this public repository and frozen by digest in the protocol before the study runs.
+  - The pinned model's weights are older than the tasks, so it cannot have trained on them.
+  - Later studies get new held-out tasks.
+- **A6. Latticevine implements, Twinseed pins and records.** Latticevine implements the failed-check setting (both variants) and the local model adapter, as its brief says. Twinseed selects, pins and records them; it does not build its own.
+- **A7. The domain.** Nothing in `v1.0.0` depends on serving from `twinseed.groveworklabs.com`.
+- **A8. The name.** "Twinseed" is your chosen name, not a working title.
+
+## Confirmation
+
+The owner's words, 15 December 2026:
+
+> Yes, that's it
