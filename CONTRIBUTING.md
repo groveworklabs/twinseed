@@ -11,7 +11,7 @@ Where GitHub offers rulesets to this repository, the `main` branch is protected 
 - **Pull Requests required:** Direct pushes to `main` are blocked; every change lands via a PR.
 - **Linear history enforced:** Merge commits are disabled; **Squash & Merge** is the default (using the PR title as the commit subject), with Rebase & Merge available when multi-commit history is intentional.
 - **Force pushes & deletions blocked:** `main` cannot be force-pushed or deleted.
-- **Required status checks:** `PR Conventions` and `Secret scan` from the first session; the scaffold sub-issue adds the project's CI checks. CodeQL runs on every pull request and reports to the Security tab; it is not a required check until the scaffold sub-issue decides.
+- **Required status checks:** `PR Conventions`, `Secret scan`, `Lint`, `Test (Python 3.12)`, `Test (Python 3.15)`, `Build` and `Audit`. CodeQL runs on every pull request, on `main` and weekly, and reports to the Security tab. It is not a required check, so an outage of the service cannot block a merge.
 - **Conversation resolution:** All PR review threads must be resolved prior to merge.
 - **Auto-delete head branches:** Merged PR branches are deleted automatically on GitHub.
 
@@ -136,3 +136,26 @@ From `v1.0.0`, within each major version:
 - **Outcomes:** pass rate, tokens per attempt and the adoption rule keep their definitions.
 
 The shared messages follow `parcel-desk`'s version markers, not Twinseed's version. A change that breaks any of the surfaces above waits for the next major version and is marked with `!` in its pull request title.
+
+---
+
+## 7. Development Commands
+
+Twinseed is one uv project. CI runs the same Makefile targets, so a change that passes them locally passes the same checks in CI.
+
+| Command | What it runs |
+| :--- | :--- |
+| `make setup` | `uv sync --locked`, which prepares `.venv` from `uv.lock` |
+| `make lint` | `uv lock --check`, `ruff format --check`, `ruff check` and `mypy` in strict mode |
+| `make format` | `ruff format` and `ruff check --fix` |
+| `make test` | pytest in strict mode; needs Docker running |
+| `make build` | `uv build`, which builds the sdist and the wheel |
+| `make audit` | `pip-audit` on every locked dependency |
+
+- CI runs `make test` on Python 3.12 and on 3.15, the newest Python for which every locked dependency publishes wheels.
+- Three targets arrive with their sub-issues, and CI runs each:
+  - `make scripted-suite`: the twelve scripted attempts, which must give exactly 3/6 for A and 4/6 for B (#11 and #13);
+  - `make qualify`: task qualification through the grader (#6);
+  - `make governance-cases`: the six governance cases on local doubles (#14).
+- `uv.lock` changes only through uv. After editing `pyproject.toml`, run `uv lock`; `make lint` fails while the two disagree.
+- Settings come from the environment. `.env.example` lists them with no secret values; copy it to `.env`, which Git ignores.
