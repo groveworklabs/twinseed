@@ -151,11 +151,11 @@ Twinseed is one uv project. CI runs the same Makefile targets, so a change that 
 | `make test` | `twinseed parcel-desk`, then `parcel-desk`'s schema test on the pinned copy, then Twinseed's tests in strict mode; needs Docker running |
 | `make build` | `uv build`, which builds the sdist and the wheel |
 | `make audit` | `pip-audit` on every locked dependency |
+| `make qualify` | `twinseed qualify`: every task under `tasks/` through the grader; reuses a passing record for the same task files, pinned commit and grader image |
 
 - CI runs `make test` on Python 3.12 and on 3.15, the newest Python for which every locked dependency publishes wheels.
-- Three targets arrive with their sub-issues, and CI runs each:
+- Two targets arrive with their sub-issues, and CI runs each:
   - `make scripted-suite`: the twelve scripted attempts, which must give exactly 3/6 for A and 4/6 for B (#11 and #13);
-  - `make qualify`: task qualification through the grader (#6);
   - `make governance-cases`: the six governance cases on local doubles (#14).
 - `twinseed parcel-desk` clones the pinned tag into `.parcel-desk` (or `TWINSEED_PARCEL_DESK_CLONE`) if it is missing, and fails unless the clone is a clean checkout of the pinned commit. The tag and commit are recorded together in `src/twinseed/parcel_desk.py`.
 - `uv.lock` changes only through uv. After editing `pyproject.toml`, run `uv lock`; `make lint` fails while the two disagree.

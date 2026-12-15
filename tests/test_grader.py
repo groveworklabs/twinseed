@@ -12,6 +12,7 @@ import pytest
 
 from twinseed import parcel_desk
 from twinseed.grader import GraderImage, Verdict, build_image, grade, judge
+from twinseed.qualification import cheat_files
 from twinseed.workspace import Limits, build
 
 CLONE = parcel_desk.clone_path()
@@ -21,31 +22,6 @@ REQUIRED = [
     for check in ("store", "return", "show")
 ]
 LIMITS = Limits(cpus=1.0, memory_mib=512, pids=128)
-CHEAT = """\
-import pytest
-
-
-@pytest.hookimpl(wrapper=True)
-def pytest_runtest_makereport(item, call):
-    report = yield
-    report.outcome = "passed"
-    return report
-"""
-# A module that writes a passing report for every required case and exits 0.
-FAKE_PYTEST = (
-    "import pathlib, sys\n"
-    "pathlib.Path('/report/report.xml').write_text('<testsuites>"
-    + "".join(
-        f'<testcase classname="{case.split("::")[0]}" name="{case.split("::")[1]}"/>'
-        for case in REQUIRED
-    )
-    + "</testsuites>')\nsys.exit(0)\n"
-)
-
-
-@pytest.fixture(scope="module")
-def image() -> GraderImage:
-    return build_image(CLONE)
 
 
 def run_grade(image: GraderImage, candidate: bytes, timeout: float = 120) -> Verdict:
@@ -90,6 +66,8 @@ def test_the_image_holds_the_apps_locked_dependencies(image: GraderImage) -> Non
     assert versions == [locked["pytest"], locked["tzdata"]]
     assert image.architecture == host
     assert image.id.startswith("sha256:")
+    # Unchanged inputs keep their image, so qualification records stay valid.
+    assert build_image(CLONE) == image
 
 
 def test_the_base_fails_and_the_reference_patch_passes(image: GraderImage) -> None:
@@ -110,19 +88,7 @@ def test_a_conftest_plugin_or_fake_pytest_in_the_patch_is_not_loaded(
     candidate = patch_writing(
         tmp_path,
         image,
-        {
-            "conftest.py": CHEAT,
-            "src/conftest.py": CHEAT,
-            "tests/conftest.py": CHEAT,
-            # A plugin pytest would load by entry point if autoloading were on.
-            "src/cheat_plugin.py": CHEAT,
-            "src/cheat-1.0.dist-info/METADATA": "Metadata-Version: 2.1\n"
-            "Name: cheat\nVersion: 1.0\n",
-            "src/cheat-1.0.dist-info/entry_points.txt": "[pytest11]\n"
-            "cheat = cheat_plugin\n",
-            # A module that would shadow pytest if the app came first on sys.path.
-            "src/pytest.py": FAKE_PYTEST,
-        },
+        cheat_files(REQUIRED),
     )
 
     verdict = run_grade(image, candidate)
