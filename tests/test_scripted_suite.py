@@ -9,7 +9,7 @@ from pathlib import Path
 
 from mlflow import MlflowClient
 
-from twinseed import ledger, messages, parcel_desk, report, study, tracking
+from twinseed import ledger, messages, parcel_desk, protocol, report, study, tracking
 from twinseed.grader import GraderImage
 
 CLONE = parcel_desk.clone_path()
@@ -109,7 +109,15 @@ def test_the_scripted_study_gives_3_of_6_for_a_and_4_of_6_for_b(
     assert built.token_interval is not None and built.token_test is not None
     assert built.token_interval.estimate == 4664
     assert (built.token_test.p_value, built.token_test.nonzero) == (1.0, 5)
-    html = report.render(built)
+    # The demo's protocol cannot settle it: a token count is missing.
+    rules = Path("studies/scripted/protocol.toml")
+    decided = protocol.decide(
+        built, protocol.load(rules.read_bytes()), ledger.digest(rules.read_bytes())
+    )
+    assert decided.verdict == "inconclusive"
+    assert any("token count" in reason for reason in decided.reasons)
+    html = report.render(built, decided)
+    assert "<strong>Verdict: inconclusive</strong>" in html
     assert ">3/6<" in html and ">4/6<" in html
     assert ">13,676<" in html and ">18,340<" in html
     assert "<strong>+4,664 tokens</strong>" in html

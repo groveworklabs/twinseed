@@ -19,6 +19,7 @@
   .pass { color: #1a7f37; font-weight: 600; } .fail { color: #cf222e; font-weight: 600; }
   .muted { color: #59636e; }
   .inconclusive { border-left: 6px solid #9a6700; padding-left: 0.75rem; }
+  .verdict { border: 1px solid #d0d7de; border-radius: 6px; padding: 0 1rem; margin: 1rem 0; }
   details { margin: 0.25rem 0; } summary { cursor: pointer; font-weight: 600; }
   footer { margin-top: 2rem; color: #59636e; font-size: 0.9rem; }
 </style>
@@ -29,6 +30,9 @@
 <p>A {{ comparison.mode }} comparison. A and B differ only in <code>{{ comparison.difference }}</code>:
 A runs <code>{{ difference.a }}</code> and B runs <code>{{ difference.b }}</code>.
 Manifest <code>{{ comparison.manifest_digest }}</code>.</p>
+{% if decision %}<div class="verdict"><p><strong>Verdict: {{ decision.verdict }}</strong>, by the rule of protocol <code>{{ decision.protocol_digest }}</code>.</p>
+<ul>{% for reason in decision.reasons %}<li>{{ reason[:1] | upper }}{{ reason[1:] }}.</li>{% endfor %}</ul></div>
+{% else %}<p class="muted">No protocol was given, so this report makes no recommendation.</p>{% endif %}
 {% if incomplete %}<p class="inconclusive"><strong>Inconclusive: {{ incomplete | length }} of {{ pairs | length }} pairs {{ "is" if incomplete | length == 1 else "are" }} incomplete</strong>, with a side that has no scored attempt, so A and B were not compared on every pair.
 Incomplete pairs are withheld from the totals; the denominator audit lists them.</p>{% endif %}
 </header>

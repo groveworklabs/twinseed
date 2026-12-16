@@ -11,6 +11,7 @@ from twinseed import (
     grader,
     ledger,
     parcel_desk,
+    protocol,
     qualification,
     report,
     study,
@@ -72,6 +73,11 @@ def main(argv: list[str] | None = None) -> int:
         help=f"the MLflow store's directory; {tracking.STORE} by default",
     )
     reported.add_argument(
+        "--protocol",
+        type=Path,
+        help="the protocol whose rule gives the verdict; none gives no verdict",
+    )
+    reported.add_argument(
         "--out", type=Path, help="where to write; <study-directory>/export by default"
     )
     cases = commands.add_parser(
@@ -111,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "cases":
             return _cases(args.double, args.directory, args.store, path)
         if args.command == "report":
-            return _report(args.directory, args.store, args.out)
+            return _report(args.directory, args.store, args.out, args.protocol)
         if args.command == "run":
             return _run(args.manifest, args.directory, path)
         if args.command == "parcel-desk":
@@ -126,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         study.StudyError,
         tracking.TrackingError,
         report.ReportError,
+        protocol.ProtocolError,
         OSError,
         ValueError,
     ) as error:
@@ -171,7 +178,9 @@ def _cases(
     return 1 if failed else 0
 
 
-def _report(directory: Path, store: Path, out: Path | None) -> int:
+def _report(
+    directory: Path, store: Path, out: Path | None, rules_path: Path | None
+) -> int:
     log = directory / "ledger.jsonl"
     opened = [
         event
@@ -180,16 +189,31 @@ def _report(directory: Path, store: Path, out: Path | None) -> int:
     ]
     if len(opened) != 1:
         raise report.ReportError(f"{log} holds {len(opened)} comparisons, not one")
+    text = rules_path.read_bytes() if rules_path else None
+    rules = protocol.load(text) if text else None
     out = out or directory / "export"
-    tracking.export(store, opened[0]["study"], opened[0]["run_id"], out)
-    built = report.build(out)
+    study, comparison = opened[0]["study"], opened[0]["run_id"]
+    tracking.export(store, study, comparison, out)
+    settings = (
+        rules.bootstrap.model_dump(exclude={"zero_standard_error"}) if rules else {}
+    )
+    built = report.build(out, **settings)
     # Nothing is written unless the report agrees with the ledger's own tally.
     report.reconcile(built, report.tally(log))
-    (out / "report.html").write_text(report.render(built), encoding="utf-8")
+    decision = None
+    if rules and text:
+        decision = protocol.decide(built, rules, ledger.digest(text))
+        summary = protocol.summary(decision, built, rules)
+        tracking.log_verdict(store, study, comparison, summary)
+    (out / "report.html").write_text(report.render(built, decision), encoding="utf-8")
     for variant in ("a", "b"):
         passed, scored = built.totals[variant]
         print(f"{variant.upper()} passed {passed} of {scored}.")
     _inconclusive(len(built.incomplete), len(built.pairs))
+    if decision:
+        print(f"Verdict: {decision.verdict}.")
+        for reason in decision.reasons:
+            print(f"  {reason[:1].upper()}{reason[1:]}.")
     print(f"The report is {out / 'report.html'}.")
     return 0
 
