@@ -274,7 +274,8 @@ def start(
     """Open a comparison: check its manifest and every pinned input, then write
     the resolved difference and the input digests as its first ledger event.
 
-    A refused comparison raises ManifestError and writes nothing.
+    A refused comparison raises ManifestError, or PinError when the parcel-desk
+    clone is not the pinned one, and writes nothing.
     """
     text = path.read_bytes()
     manifest = load(text)
