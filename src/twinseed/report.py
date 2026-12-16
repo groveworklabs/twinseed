@@ -2,13 +2,16 @@
 checked against an independent tally from the ledger before it is written.
 
 DuckDB reads the export's JSON Lines and builds every scheduled slot, the
-pairs and the denominator audit. A pair counts only when both its slots have a
-scored attempt; an incomplete pair is withheld from the totals and makes the
-result inconclusive. Jinja2 renders it all as tables and inline SVG, with no
+pairs, each task's B-minus-A difference and the denominator audit. A pair
+counts only when both its slots have a scored attempt; an incomplete pair is
+withheld from the totals and the statistics, and makes the result
+inconclusive. Jinja2 renders it all as tables and inline SVG, with no
 script and nothing fetched, so the report opens with the network off.
 """
 
+import math
 from dataclasses import dataclass
+from fractions import Fraction
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -16,7 +19,7 @@ from typing import Any
 import duckdb
 import jinja2
 
-from twinseed import ledger
+from twinseed import ledger, stats
 from twinseed.runner import AttemptFinished
 
 OUTCOMES = ("both", "only A", "only B", "neither")
@@ -57,6 +60,11 @@ class Report:
     # Per variant, over complete pairs only: how many passed, and how many pairs.
     totals: dict[str, tuple[int, int]]
     export_digest: str
+    # B's pass rate less A's, per task, over its complete pairs, and their
+    # interval and test; none with fewer than two such tasks.
+    pass_differences: dict[str, Fraction]
+    pass_interval: stats.Interval | None
+    pass_test: stats.SignFlip | None
 
     @property
     def incomplete(self) -> list[Pair]:
@@ -117,15 +125,25 @@ def build(export: Path) -> Report:
             " GROUP BY s.task, s.repetition, s.variant"
         )
         slots = _rows(db, "SELECT * FROM slots ORDER BY task, repetition, variant")
+        db.execute(
+            "CREATE TABLE pairs AS SELECT task, repetition,"
+            " any_value(pass) FILTER (WHERE variant = 'a') AS a,"
+            " any_value(pass) FILTER (WHERE variant = 'b') AS b"
+            " FROM slots GROUP BY task, repetition"
+        )
         pairs = [
             Pair(*row)
             for row in db.execute(
-                "SELECT task, repetition,"
-                " any_value(pass) FILTER (WHERE variant = 'a'),"
-                " any_value(pass) FILTER (WHERE variant = 'b')"
-                " FROM slots GROUP BY task, repetition ORDER BY task, repetition"
+                "SELECT * FROM pairs ORDER BY task, repetition"
             ).fetchall()
         ]
+        differences = {
+            task: Fraction(int(difference), count)
+            for task, difference, count in db.execute(
+                "SELECT task, sum(b::INTEGER - a::INTEGER), count(*) FROM pairs"
+                " WHERE a IS NOT NULL AND b IS NOT NULL GROUP BY task ORDER BY task"
+            ).fetchall()
+        }
     complete = [pair for pair in pairs if pair.outcome != "incomplete"]
     counted = {(pair.task, pair.repetition) for pair in complete}
     for slot in slots:
@@ -135,7 +153,13 @@ def build(export: Path) -> Report:
         "b": (sum(pair.b is True for pair in complete), len(complete)),
     }
     digest = ledger.digest(path.read_bytes())
-    return Report(comparison, pairs, attempts, slots, totals, digest)
+    measured = list(differences.values())
+    enough = len(measured) >= 2
+    return Report(
+        comparison, pairs, attempts, slots, totals, digest, differences,
+        stats.bootstrap(measured) if enough else None,
+        stats.sign_flip(measured) if enough else None,
+    )  # fmt: skip
 
 
 def tally(log: Path) -> dict[str, bool]:
@@ -173,6 +197,7 @@ def render(report: Report) -> str:
     environment = jinja2.Environment(
         autoescape=True, undefined=jinja2.StrictUndefined, keep_trailing_newline=True
     )
+    environment.filters["points"] = _points
     tasks = sorted(
         {pair.task for pair in report.pairs} | {a["task"] for a in report.attempts}
     )
@@ -205,6 +230,9 @@ def render(report: Report) -> str:
         slots=report.slots,
         voided=report.voided,
         retries=report.retries,
+        pass_interval=report.pass_interval,
+        pass_test=report.pass_test,
+        zero_standard_error=stats.ZERO_STANDARD_ERROR,
         checked=sum(a["scored"] for a in report.attempts),
         export_digest=report.export_digest,
     )
@@ -214,6 +242,13 @@ def _rows(db: duckdb.DuckDBPyConnection, query: str) -> list[dict[str, Any]]:
     cursor = db.execute(query)
     names = [column[0] for column in cursor.description or []]
     return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+
+def _points(difference: float) -> str:
+    """A difference in rate as signed percentage points."""
+    if math.isinf(difference):
+        return "+∞" if difference > 0 else "−∞"
+    return f"{difference * 100:+.1f}".replace("-", "−")
 
 
 def _rate(passes: list[bool | None]) -> float | None:

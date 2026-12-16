@@ -51,6 +51,15 @@ Incomplete pairs are withheld from the totals; the denominator audit lists them.
 {% endfor %}
 </svg>
 <p class="muted">Counted over the pairs in which both A and B have a scored attempt.</p>
+{% if pass_interval %}
+<p>B minus A, as the mean over {{ pass_test.tasks }} complete tasks of each task's difference in pass rate: <strong>{{ pass_interval.estimate | points }} points</strong>,
+with a {{ (pass_interval.level * 100) | round | int }}% interval from {{ pass_interval.low | points }} to {{ pass_interval.high | points }} points.
+Exact sign-flip test: p = {{ "%.3f" | format(pass_test.p_value) }}, with {{ pass_test.nonzero }} of {{ pass_test.tasks }} task differences non-zero.</p>
+<p class="muted">The interval is a studentized bootstrap over tasks, with {{ pass_interval.resamples }} resamples drawn from seed {{ pass_interval.seed }}.
+For a resample whose tasks all have the same mean, {{ zero_standard_error }}. The test flips the sign of each task's difference in every possible way.</p>
+{% else %}
+<p class="muted">Too few complete tasks for an interval or a test: each needs at least two.</p>
+{% endif %}
 </section>
 
 <section>
