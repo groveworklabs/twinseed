@@ -1,4 +1,5 @@
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -80,6 +81,13 @@ def test_the_report_agrees_with_the_ledger_and_opens_offline(tmp_path: Path) -> 
     # One task gives no interval and no test.
     assert built.pass_interval is None and built.pass_test is None
     assert "Too few complete tasks for an interval or a test" in html
+    # B's scored attempt reported no tokens, so no pair has both counts: the
+    # token measures are unavailable, never zero, and B's attempt is named.
+    assert built.measures["a"]["token_attempts"] == 0
+    assert built.measures["a"]["tokens"] is None
+    assert built.token_interval is None and built.token_test is None
+    assert [(a["task"], a["variant"]) for a in built.unavailable] == [("one", "b")]
+    assert "one, B, repetition 1" in html.split("Token counts unavailable", 1)[1]
     assert "<svg" in html and "<table>" in html
     # Nothing to fetch and nothing to run: it opens with the network off.
     assert not re.search(r"<script|https?://|//[a-z]|@import|url\(|src=", html)
@@ -195,3 +203,11 @@ def test_a_ledger_from_before_the_schedule_was_recorded_still_logs_and_reports(
         ("two", "incomplete"),
     ]
     assert outcomes(directory) == {("one", 1): {"a": True, "b": False}, ("two", 1): {}}
+
+
+def test_counts_and_times_read_as_people_write_them() -> None:
+    assert report._tokens(13676.0) == "13,676"
+    assert report._tokens(-4663.6, signed=True) == "−4,664"
+    assert report._tokens(math.inf, signed=True) == "+∞"
+    assert report._duration(1335.0) == "22 min 15 s"
+    assert report._duration(3725.0) == "1 h 2 min"

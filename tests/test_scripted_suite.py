@@ -86,8 +86,38 @@ def test_the_scripted_study_gives_3_of_6_for_a_and_4_of_6_for_b(
     assert built.pass_interval is not None and built.pass_test is not None
     assert built.pass_interval.estimate == 1 / 6
     assert (built.pass_test.p_value, built.pass_test.nonzero) == (1.0, 3)
+    # Tokens are input plus output from each record. Return-window-cutoff A
+    # timed out with its counts unreported, so that pair leaves the token
+    # comparison, by name; the other five count, failures included.
+    assert built.measures == {
+        "a": {
+            "attempts": 6, "passed": 3, "first_passed": 3, "tool_calls": 47,
+            "elapsed_seconds": 1335.0, "token_attempts": 5, "tokens": 68380,
+            "token_passed": 3,
+        },
+        "b": {
+            "attempts": 6, "passed": 4, "first_passed": 4, "tool_calls": 52,
+            "elapsed_seconds": 1136.0, "token_attempts": 5, "tokens": 91700,
+            "token_passed": 3,
+        },
+    }  # fmt: skip
+    assert [(a["task"], a["variant"]) for a in built.unavailable] == [
+        ("return-window-cutoff", "a")
+    ]
+    # B minus A per task: -3010, -740, +34530, -1130 and -6330 tokens. Their
+    # mean is +4664; no flip brings the sum nearer zero than 23320: p = 1.
+    assert built.token_interval is not None and built.token_test is not None
+    assert built.token_interval.estimate == 4664
+    assert (built.token_test.p_value, built.token_test.nonzero) == (1.0, 5)
     html = report.render(built)
     assert ">3/6<" in html and ">4/6<" in html
+    assert ">13,676<" in html and ">18,340<" in html
+    assert "<strong>+4,664 tokens</strong>" in html
+    assert "p = 1.000, with 5 of 5 task differences non-zero" in html
+    assert (
+        "return-window-cutoff, A, repetition 1"
+        in html.split("Token counts unavailable", 1)[1]
+    )
     assert "<strong>+16.7 points</strong>" in html
     assert "p = 1.000, with 3 of 6 task differences non-zero" in html
     wins, regressions = html.split("Wins: B passed where A failed")[1].split(

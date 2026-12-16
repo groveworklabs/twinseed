@@ -34,13 +34,15 @@ Incomplete pairs are withheld from the totals; the denominator audit lists them.
 </header>
 
 <section>
-<h2>Pass rate</h2>
+<h2>Pass rate and tokens per attempt</h2>
 <table>
-<tr><th>Variant</th><th>Setting</th><th>Passed</th><th>Complete pairs</th></tr>
-{% for variant in ["a", "b"] %}{% set passed, scored = totals[variant] %}
-<tr><td>{{ variant | upper }}</td><td><code>{{ difference[variant] }}</code></td>
-<td class="number">{{ passed }}/{{ scored }}</td><td class="number">{{ scored }}</td></tr>
-{% endfor %}
+<tr><th></th>{% for variant in ["a", "b"] %}<th>{{ variant | upper }}: <code>{{ difference[variant] }}</code></th>{% endfor %}</tr>
+<tr><th>Pass rate</th>{% for variant in ["a", "b"] %}<td class="number">{{ totals[variant][0] }}/{{ totals[variant][1] }}</td>{% endfor %}</tr>
+<tr><th>Tokens per attempt</th>{% for variant in ["a", "b"] %}{% set m = measures[variant] %}<td class="number">{{ (m.tokens / m.token_attempts) | tokens if m.token_attempts else "unavailable" }}</td>{% endfor %}</tr>
+<tr><td>First-attempt success</td>{% for variant in ["a", "b"] %}{% set m = measures[variant] %}<td class="number">{{ m.first_passed }}/{{ m.attempts }}</td>{% endfor %}</tr>
+<tr><td>Tool calls per attempt</td>{% for variant in ["a", "b"] %}{% set m = measures[variant] %}<td class="number">{{ "%.1f" | format(m.tool_calls / m.attempts) if m.attempts and m.tool_calls is not none else "unavailable" }}</td>{% endfor %}</tr>
+<tr><td>Tokens per solved task</td>{% for variant in ["a", "b"] %}{% set m = measures[variant] %}<td class="number">{{ (m.tokens / m.token_passed) | tokens if m.token_passed else "unavailable" }}</td>{% endfor %}</tr>
+<tr><td>Total elapsed time</td>{% for variant in ["a", "b"] %}{% set m = measures[variant] %}<td class="number">{{ m.elapsed_seconds | duration if m.elapsed_seconds is not none else "unavailable" }}</td>{% endfor %}</tr>
 </table>
 <svg width="460" height="76" viewBox="0 0 460 76" role="img" aria-label="Pass rate of A and B">
 {% for variant in ["a", "b"] %}{% set passed, scored = totals[variant] %}{% set y = loop.index0 * 36 %}
@@ -50,7 +52,6 @@ Incomplete pairs are withheld from the totals; the denominator audit lists them.
 <text x="334" y="{{ y + 22 }}" font-size="14">{{ passed }}/{{ scored }}</text>
 {% endfor %}
 </svg>
-<p class="muted">Counted over the pairs in which both A and B have a scored attempt.</p>
 {% if pass_interval %}
 <p>B minus A, as the mean over {{ pass_test.tasks }} complete tasks of each task's difference in pass rate: <strong>{{ pass_interval.estimate | points }} points</strong>,
 with a {{ (pass_interval.level * 100) | round | int }}% interval from {{ pass_interval.low | points }} to {{ pass_interval.high | points }} points.
@@ -60,6 +61,20 @@ For a resample whose tasks all have the same mean, {{ zero_standard_error }}. Th
 {% else %}
 <p class="muted">Too few complete tasks for an interval or a test: each needs at least two.</p>
 {% endif %}
+{% if token_interval %}
+<p>B minus A in tokens per attempt, as the mean over {{ token_test.tasks }} tasks of each task's mean difference: <strong>{{ token_interval.estimate | tokens(true) }} tokens</strong>,
+with a {{ (token_interval.level * 100) | round | int }}% interval from {{ token_interval.low | tokens(true) }} to {{ token_interval.high | tokens(true) }} tokens.
+Exact sign-flip test: p = {{ "%.3f" | format(token_test.p_value) }}, with {{ token_test.nonzero }} of {{ token_test.tasks }} task differences non-zero.</p>
+{% else %}
+<p class="muted">Too few tasks with both token counts for an interval or a test of tokens per attempt: each needs at least two.</p>
+{% endif %}
+<p class="muted">Every measure counts the pairs in which both A and B have a scored attempt, failures and timeouts included.
+Tokens are input plus output tokens, each scored attempt's own counts from its attempt record, taken once and as reported, for A and B alike.
+A retry's tokens are its own; the voided attempt it replaces is listed with its tokens in the denominator audit, and not counted here.
+A pair in which either attempt's count is unavailable leaves the two token measures; tokens per solved task divides those pairs' tokens by their passes.
+First-attempt success counts a slot whose first attempt was scored and passed, with no retry.</p>
+{% if unavailable %}<p>Token counts unavailable, never counted as zero, so these attempts' pairs leave the token measures:</p>
+<ul>{% for attempt in unavailable %}<li>{{ attempt.task }}, {{ attempt.variant | upper }}, repetition {{ attempt.repetition }}</li>{% endfor %}</ul>{% endif %}
 </section>
 
 <section>
