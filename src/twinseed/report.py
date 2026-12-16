@@ -17,12 +17,15 @@ from dataclasses import dataclass
 from fractions import Fraction
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import duckdb
 import jinja2
 
 from twinseed import ledger, stats
+
+if TYPE_CHECKING:
+    from twinseed.protocol import Decision
 from twinseed.runner import AttemptFinished
 
 OUTCOMES = ("both", "only A", "only B", "neither")
@@ -94,8 +97,15 @@ class Report:
         return [a for a in self.attempts if a["supersedes"] or a["regraded"]]
 
 
-def build(export: Path) -> Report:
-    """The report's content, from the export in `export` alone."""
+def build(
+    export: Path,
+    *,
+    resamples: int = stats.RESAMPLES,
+    seed: int = stats.SEED,
+    level: float = stats.LEVEL,
+) -> Report:
+    """The report's content, from the export in `export` alone, with the
+    bootstrap settings given, which are a protocol's when there is one."""
     path = export / "export.jsonl"
     with duckdb.connect() as db:
         db.execute(
@@ -207,6 +217,10 @@ def build(export: Path) -> Report:
     for slot in slots:
         slot["withheld"] = (slot["task"], slot["repetition"]) not in counted
     passes, tokens = list(differences.values()), list(token_differences.values())
+
+    def bootstrap(values: list[Fraction]) -> stats.Interval:
+        return stats.bootstrap(values, resamples=resamples, seed=seed, level=level)
+
     return Report(
         comparison=comparison,
         pairs=pairs,
@@ -216,10 +230,10 @@ def build(export: Path) -> Report:
         measures=measures,
         export_digest=ledger.digest(path.read_bytes()),
         pass_differences=differences,
-        pass_interval=stats.bootstrap(passes) if len(passes) >= 2 else None,
+        pass_interval=bootstrap(passes) if len(passes) >= 2 else None,
         pass_test=stats.sign_flip(passes) if len(passes) >= 2 else None,
         token_differences=token_differences,
-        token_interval=stats.bootstrap(tokens) if len(tokens) >= 2 else None,
+        token_interval=bootstrap(tokens) if len(tokens) >= 2 else None,
         token_test=stats.sign_flip(tokens) if len(tokens) >= 2 else None,
         unavailable=unavailable,
     )
@@ -255,7 +269,7 @@ def reconcile(report: Report, counted: dict[str, bool]) -> None:
         )
 
 
-def render(report: Report) -> str:
+def render(report: Report, decision: "Decision | None" = None) -> str:
     template = resources.files("twinseed").joinpath("report.html.j2").read_text()
     environment = jinja2.Environment(
         autoescape=True, undefined=jinja2.StrictUndefined, keep_trailing_newline=True
@@ -295,6 +309,7 @@ def render(report: Report) -> str:
         slots=report.slots,
         voided=report.voided,
         retries=report.retries,
+        decision=decision,
         pass_interval=report.pass_interval,
         pass_test=report.pass_test,
         measures=report.measures,

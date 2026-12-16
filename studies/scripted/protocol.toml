@@ -1,0 +1,27 @@
+# The scripted study's protocol: the outcomes, the analysis and the rule its
+# verdict follows. `twinseed report --protocol` applies it. The held-out
+# study's protocol is frozen before its first attempt; this one only exercises
+# the rule, so its minimum detectable effects are illustrative.
+outcomes = ["pass_rate", "tokens_per_attempt"]
+repetitions = 1
+# The largest loss in pass rate B may show and still be recommended, as a
+# fraction: an interval that reaches a 16-point loss does not clear it.
+margin = 0.16
+# The analysis runs once, after every scheduled slot: no interim look.
+horizon = "fixed"
+# The sign-flip p-values are reported beside the intervals, and do not decide.
+p_values = "reported"
+# What may void an attempt, leaving its slot to a retry or its pair incomplete.
+void = ["infrastructure_failure", "rejected_record", "grader_failure"]
+
+[bootstrap]
+resamples = 9999
+seed = 20261216
+level = 0.95
+zero_standard_error = "zero at the estimate, otherwise infinite"
+
+# The smallest differences the design can detect with 80% power: pass rate as
+# a fraction, tokens per attempt in tokens.
+[minimum_detectable_effect]
+pass_rate = 0.19
+tokens_per_attempt = 5000

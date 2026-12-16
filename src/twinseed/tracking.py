@@ -23,6 +23,7 @@ import gzip
 import json
 import os
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -208,6 +209,39 @@ def export(store: Path, study: str, comparison: str, out: Path) -> Path:
     path = out / "export.jsonl"
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     return path
+
+
+def log_verdict(
+    store: Path, study: str, comparison: str, summary: dict[str, Any]
+) -> None:
+    """Write a protocol's verdict back to the comparison's parent run: its
+    verdict as a tag, its numbers as metrics, and the whole as verdict.json.
+    The latest analysis's values are each metric's latest."""
+    from mlflow.entities import Metric
+
+    client = _client(store)
+    experiment = client.get_experiment_by_name(study)
+    parent = None if experiment is None else _runs(
+        client, experiment.experiment_id
+    ).get(comparison)  # fmt: skip
+    if parent is None:
+        raise TrackingError(f"{store} has no run of comparison {comparison}")
+    run = parent.info.run_id
+    verdict = summary["verdict"]
+    numbers = {
+        "recommend_b": float(verdict == "recommend B"),
+        "inconclusive": float(verdict == "inconclusive"),
+    }
+    for outcome in ("pass_rate", "tokens_per_attempt"):
+        for key, value in (summary[outcome] or {}).items():
+            if key != "level" and value is not None:
+                numbers[f"{outcome}.{key}"] = float(value)
+    at = int(time.time() * 1000)
+    client.log_batch(
+        run, metrics=[Metric(key, value, at, 0) for key, value in numbers.items()]
+    )
+    client.set_tag(run, "twinseed.verdict", verdict)
+    client.log_dict(run, summary, "verdict.json")
 
 
 def _row(run: "Run", artifacts: list[str]) -> dict[str, Any]:
