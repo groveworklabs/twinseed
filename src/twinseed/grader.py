@@ -35,7 +35,10 @@ UV = (
 DOCKERFILE = f"""\
 FROM {PYTHON}
 COPY pyproject.toml uv.lock /deps/
+# uv's cache and lock files hold details of the machine that built the image,
+# so they go to throwaway mounts, never into a layer.
 RUN --mount=from={UV},source=/uv,target=/usr/local/bin/uv \\
+    --mount=type=tmpfs,target=/root/.cache --mount=type=tmpfs,target=/tmp \\
     uv export --locked --all-groups --no-emit-project --no-header \\
       --project /deps --output-file /deps/requirements.txt \\
  && uv pip install --python /usr/local/bin/python3 --system --no-deps \\
