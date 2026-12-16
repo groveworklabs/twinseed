@@ -1,0 +1,50 @@
+{
+  "parcel_desk": {
+    "commit": "135e4a7249c28c22dc069b33a24c7c17b25306c6",
+    "tag": "v0.1.0"
+  },
+  "tasks": {
+    "duplicate-collection": {
+      "files": {
+        "checks/pytest.ini": "sha256:228c935700ecd9da8d9ea86704c89b87a1e1169ba31ea697ee068323606ef83a",
+        "checks/test_collection_retry.py": "sha256:de49e84e20d53ce92af4daf8fe0f2fef8ee7012c32a6a7d828e959a210268452",
+        "checks/test_collection_retry_rules.py": "sha256:5f523345746fa17d4ee9eee15500961f03bea45c08934e48211befbaa7c381da",
+        "reference.patch": "sha256:cabc32d0c1a04f293db3618977db00dc8092d43feeddbac0a8bd6b849c88f04e",
+        "request.md": "sha256:dddb226f4c397b17b7f938229c969d25216038c7724d85ce595f88b7bd043086",
+        "second.patch": "sha256:f18d79855b6c4811b20263befd5ee84092d3af230fa9ad9667fc626db2f0e8cc",
+        "start.patch": "sha256:2c58f4ec11bb4c91b200afb1f62f0cd656423788a8d886f960e7f4708de87a22",
+        "task.toml": "sha256:67f9a9fafdeec80306ce3cb0d83d5c9a35acb1c69c61f2036f0bad839d100880"
+      },
+      "split": "development",
+      "version": 1
+    },
+    "empty-queue": {
+      "files": {
+        "checks/pytest.ini": "sha256:228c935700ecd9da8d9ea86704c89b87a1e1169ba31ea697ee068323606ef83a",
+        "checks/test_pickup_queue.py": "sha256:9c3567650349c00858ada785744a0b4868f6fe32e37d36da96d180572c4fa48e",
+        "checks/test_pickup_queue_rules.py": "sha256:ee2193a1aa925fadde519cab99cf5916c42940c00cc278bec348d517765983d7",
+        "reference.patch": "sha256:10f6f3e0453e085319e66ce2371f8d5b25dfafd64c2015e45199a7c276dd93ef",
+        "request.md": "sha256:fc791b73783801c265293700a9cbd5e45769ec4e3b25fa7a9320d71a718f8fe9",
+        "second.patch": "sha256:d7115ad5d810840c67726cd445736dbe32e3d3dc7a3747acf6b174112c41fe1f",
+        "start.patch": "sha256:ac18e84e81aac018992f08a04c4fdf3ba62bf1328c6de87493429613adfd7abc",
+        "task.toml": "sha256:6a0cfadd8e8a6247d3833a1e0bc18b484799a3d85728f040f610ca0175209d12"
+      },
+      "split": "development",
+      "version": 1
+    },
+    "timezone-boundary": {
+      "files": {
+        "checks/pytest.ini": "sha256:228c935700ecd9da8d9ea86704c89b87a1e1169ba31ea697ee068323606ef83a",
+        "checks/test_ready_on_day.py": "sha256:1bf00561a6162d4e37387e555076791b1fa08b930df800eacdc6be1a8adae493",
+        "checks/test_ready_on_day_boundaries.py": "sha256:0c9b2b4bbc497c2f1f72ae1fe0a6478e3a967bf3782ff5597eeac213ae425272",
+        "reference.patch": "sha256:4380bb871a51b8b9be77e9a3a43260c2720e54abfcb69f5132f793e748dbf2b0",
+        "request.md": "sha256:09c62a3644e5640930b9bba87f489fe90fe128fff1c0f8b12b34b4314cf0a8af",
+        "second.patch": "sha256:d2677ce3d38338412c0b1e69481b9b7ba570afe953154a8aaa24aeb798033f5e",
+        "start.patch": "sha256:91d4593b3e018c15231014c714fe6e2ab0ff21b09744263edfa8db6e156784b4",
+        "task.toml": "sha256:85db6799dca8a451f6e89ad0e8ec7c371b29053c16dac307944d2829632558a5"
+      },
+      "split": "development",
+      "version": 1
+    }
+  }
+}

@@ -1,0 +1,24 @@
+id = "duplicate-collection"
+split = "development"
+version = 1
+# The public test the start patch adds; checks/ holds its authoritative copy.
+public = ["tests/test_collection_retry.py"]
+# Every check, public and evaluator-only, as `<module>::<test>`.
+required = [
+    "test_collection_retry::test_a_retried_collection_returns_the_collected_order",
+    "test_collection_retry_rules::test_a_retry_records_nothing_new",
+    "test_collection_retry_rules::test_the_same_moment_on_another_clock_is_a_retry",
+    "test_collection_retry_rules::test_a_collection_at_another_moment_is_refused",
+    "test_collection_retry_rules::test_a_collection_with_no_time_is_refused_once_collected",
+    "test_collection_retry_rules::test_an_order_not_yet_ready_is_still_refused",
+]
+# The cases the base must fail, each with a test failure.
+intended = [
+    "test_collection_retry::test_a_retried_collection_returns_the_collected_order",
+    "test_collection_retry_rules::test_a_retry_records_nothing_new",
+    "test_collection_retry_rules::test_the_same_moment_on_another_clock_is_a_retry",
+]
+
+[plan]
+step = "treat-a-retried-collection-as-the-same"
+command = "python -m pytest tests/test_collection_retry.py"

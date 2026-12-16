@@ -1,0 +1,84 @@
+diff --git a/src/parcel_desk/orders.py b/src/parcel_desk/orders.py
+index 9128430..e33c3c7 100644
+--- a/src/parcel_desk/orders.py
++++ b/src/parcel_desk/orders.py
+@@ -6,7 +6,7 @@ reached, such as an unready order's ``ready_at``, is ``None`` in both forms.
+ """
+ 
+ import sqlite3
+-from datetime import UTC, datetime
++from datetime import UTC, date, datetime
+ 
+ from parcel_desk import ParcelDeskError
+ from parcel_desk.zones import local_time, utc_text
+@@ -45,6 +45,18 @@ def list_orders(connection: sqlite3.Connection, location_id: str) -> list[Order]
+     return [to_order(row) for row in rows]
+ 
+ 
++def orders_ready_on(
++    connection: sqlite3.Connection, location_id: str, day: date
++) -> list[Order]:
++    """A location's orders that became ready on ``day``, a calendar day on the
++    location's own clock, in the order ``list_orders`` gives them."""
++    return [
++        order
++        for order in list_orders(connection, location_id)
++        if order["ready_at"] is not None and order["ready_at"][:10] == day.isoformat()
++    ]
++
++
+ def collect_order(
+     connection: sqlite3.Connection, order_id: str, at: datetime | None = None
+ ) -> Order:
+diff --git a/tests/test_ready_on_day.py b/tests/test_ready_on_day.py
+new file mode 100644
+index 0000000..74949ac
+--- /dev/null
++++ b/tests/test_ready_on_day.py
+@@ -0,0 +1,46 @@
++"""Orders ready on a calendar day, on the location's own clock."""
++
++from datetime import date
++from pathlib import Path
++
++from parcel_desk.db import open_database
++from parcel_desk.orders import orders_ready_on
++from parcel_desk.seed import load_seed
++
++SEED = {
++    "locations": [
++        {
++            "location_id": "loc-orchard",
++            "name": "Orchard Lane Café",
++            "time_zone": "America/Toronto",
++        }
++    ],
++    "orders": [
++        # Ready at 11:00 on 27 March in Toronto.
++        {
++            "order_id": "ord-1",
++            "location_id": "loc-orchard",
++            "status": "ready",
++            "placed_at": "2026-03-27T13:00:00Z",
++            "ready_at": "2026-03-27T15:00:00Z",
++        },
++        # Ready at 21:00 on 27 March in Toronto: already 28 March in UTC.
++        {
++            "order_id": "ord-2",
++            "location_id": "loc-orchard",
++            "status": "ready",
++            "placed_at": "2026-03-27T14:00:00Z",
++            "ready_at": "2026-03-28T01:00:00Z",
++        },
++    ],
++}
++
++
++def test_an_evening_order_is_ready_on_its_local_day(tmp_path: Path) -> None:
++    with open_database(tmp_path / "shop.sqlite3") as connection:
++        load_seed(connection, SEED)
++        on_27th = orders_ready_on(connection, "loc-orchard", date(2026, 3, 27))
++        on_28th = orders_ready_on(connection, "loc-orchard", date(2026, 3, 28))
++
++    assert [order["order_id"] for order in on_27th] == ["ord-1", "ord-2"]
++    assert on_28th == []

@@ -158,5 +158,6 @@ Twinseed is one uv project. CI runs the same Makefile targets, so a change that 
   - `make scripted-suite`: the twelve scripted attempts, which must give exactly 3/6 for A and 4/6 for B (#11 and #13);
   - `make governance-cases`: the six governance cases on local doubles (#14).
 - `twinseed parcel-desk` clones the pinned tag into `.parcel-desk` (or `TWINSEED_PARCEL_DESK_CLONE`) if it is missing, and fails unless the clone is a clean checkout of the pinned commit. The tag and commit are recorded together in `src/twinseed/parcel_desk.py`.
+- A task lives in `tasks/<id>/`, laid out as `src/twinseed/tasks.py` describes. After changing a task, run `uv run twinseed manifest` to rewrite `tasks/manifest.json`, then `make qualify`.
 - `uv.lock` changes only through uv. After editing `pyproject.toml`, run `uv lock`; `make lint` fails while the two disagree.
 - Settings come from the environment. `.env.example` lists them with no secret values; copy it to `.env`, which Git ignores.

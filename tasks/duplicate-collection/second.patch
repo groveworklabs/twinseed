@@ -1,0 +1,18 @@
+diff --git a/src/parcel_desk/orders.py b/src/parcel_desk/orders.py
+index 9128430..62b43b2 100644
+--- a/src/parcel_desk/orders.py
++++ b/src/parcel_desk/orders.py
+@@ -54,6 +54,13 @@ def collect_order(
+     the order was ready is refused, and a refusal records nothing.
+     """
+     order = get_order(connection, order_id)
++    recorded = order["collected_at"]
++    if (
++        recorded is not None
++        and at is not None
++        and datetime.fromisoformat(recorded) == at
++    ):
++        return order  # a retry of the collection already recorded
+     collected_at = utc_text(datetime.now(UTC) if at is None else at)
+     ready_at = order["ready_at"]
+     if order["collected_at"] is not None:

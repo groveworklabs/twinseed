@@ -1,0 +1,23 @@
+id = "empty-queue"
+split = "development"
+version = 1
+# The public test the start patch adds; checks/ holds its authoritative copy.
+public = ["tests/test_pickup_queue.py"]
+# Every check, public and evaluator-only, as `<module>::<test>`.
+required = [
+    "test_pickup_queue::test_a_queue_whose_orders_were_all_collected_has_no_next",
+    "test_pickup_queue_rules::test_a_location_with_no_orders_has_no_next",
+    "test_pickup_queue_rules::test_orders_not_yet_ready_are_not_waiting",
+    "test_pickup_queue_rules::test_the_order_ready_longest_is_next",
+    "test_pickup_queue_rules::test_an_unknown_location_is_refused",
+]
+# The cases the base must fail, each with a test failure.
+intended = [
+    "test_pickup_queue::test_a_queue_whose_orders_were_all_collected_has_no_next",
+    "test_pickup_queue_rules::test_a_location_with_no_orders_has_no_next",
+    "test_pickup_queue_rules::test_orders_not_yet_ready_are_not_waiting",
+]
+
+[plan]
+step = "return-none-for-an-empty-pickup-queue"
+command = "python -m pytest tests/test_pickup_queue.py"

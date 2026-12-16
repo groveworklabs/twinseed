@@ -1,0 +1,25 @@
+id = "timezone-boundary"
+split = "development"
+version = 1
+# The public test the start patch adds; checks/ holds its authoritative copy.
+public = ["tests/test_ready_on_day.py"]
+# Every check, public and evaluator-only, as `<module>::<test>`.
+required = [
+    "test_ready_on_day::test_an_evening_order_is_ready_on_its_local_day",
+    "test_ready_on_day_boundaries::test_the_local_day_ends_at_local_midnight",
+    "test_ready_on_day_boundaries::test_a_day_east_of_utc_starts_before_utc_midnight",
+    "test_ready_on_day_boundaries::test_the_day_the_clocks_change_keeps_its_own_midnights",
+    "test_ready_on_day_boundaries::test_only_that_locations_ready_orders_are_listed",
+    "test_ready_on_day_boundaries::test_an_unknown_location_is_refused",
+]
+# The cases the base must fail, each with a test failure.
+intended = [
+    "test_ready_on_day::test_an_evening_order_is_ready_on_its_local_day",
+    "test_ready_on_day_boundaries::test_the_local_day_ends_at_local_midnight",
+    "test_ready_on_day_boundaries::test_a_day_east_of_utc_starts_before_utc_midnight",
+    "test_ready_on_day_boundaries::test_the_day_the_clocks_change_keeps_its_own_midnights",
+]
+
+[plan]
+step = "list-orders-ready-on-a-local-day"
+command = "python -m pytest tests/test_ready_on_day.py"

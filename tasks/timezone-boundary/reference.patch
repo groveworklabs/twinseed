@@ -1,0 +1,14 @@
+diff --git a/src/parcel_desk/orders.py b/src/parcel_desk/orders.py
+index e33c3c7..8bc85b8 100644
+--- a/src/parcel_desk/orders.py
++++ b/src/parcel_desk/orders.py
+@@ -53,7 +53,8 @@ def orders_ready_on(
+     return [
+         order
+         for order in list_orders(connection, location_id)
+-        if order["ready_at"] is not None and order["ready_at"][:10] == day.isoformat()
++        if order["ready_at_local"] is not None
++        and order["ready_at_local"][:10] == day.isoformat()
+     ]
+ 
+ 

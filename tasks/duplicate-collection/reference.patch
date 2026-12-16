@@ -1,0 +1,14 @@
+diff --git a/src/parcel_desk/orders.py b/src/parcel_desk/orders.py
+index 9128430..849c595 100644
+--- a/src/parcel_desk/orders.py
++++ b/src/parcel_desk/orders.py
+@@ -57,6 +57,9 @@ def collect_order(
+     collected_at = utc_text(datetime.now(UTC) if at is None else at)
+     ready_at = order["ready_at"]
+     if order["collected_at"] is not None:
++        # A call at the moment already recorded is a retry of that collection.
++        if at is not None and order["collected_at"] == collected_at:
++            return order
+         raise ParcelDeskError(
+             f"order {order_id!r} was already collected at {order['collected_at']}"
+         )
