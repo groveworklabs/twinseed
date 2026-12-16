@@ -94,7 +94,7 @@ def build_image(clone: Path, *, cache: bool = True) -> GraderImage:
             *([] if cache else ["--no-cache"]),
             "--build-arg", "SOURCE_DATE_EPOCH=0",
             "--output", f"type=image,name=twinseed-grader:{parcel_desk.TAG},"
-            "rewrite-timestamp=true",
+            "rewrite-timestamp=true,unpack=false",
             str(context), timeout=900,
         )  # fmt: skip
         image = (context / "id").read_text().strip()
