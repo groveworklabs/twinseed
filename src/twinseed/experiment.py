@@ -41,6 +41,7 @@ both. Drivers read their settings only from the resolved variants.
 import hashlib
 import json
 import tomllib
+import uuid
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -161,6 +162,10 @@ class CheckedInputs(_Strict):
     parcel_desk_tag: str
     parcel_desk_commit: str
     task_manifest: str
+    # Where the task manifest is in Twinseed's Git repository, and the commit
+    # that holds it as it is: absent when none does.
+    task_manifest_path: str
+    task_manifest_commit: str | None
     grader_image: str
     architecture: str
     # Present only when the comparison runs Latticevine and the model.
@@ -172,6 +177,8 @@ class ComparisonStarted(ledger.Event):
     """A comparison's first ledger event, written before any attempt runs."""
 
     event: Literal["comparison_started"] = "comparison_started"
+    # Twinseed's own ID for the comparison, the key of its MLflow run.
+    run_id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     study: str
     mode: Mode
     split: Literal["development", "held-out"]
@@ -224,6 +231,7 @@ def check_inputs(
         )
     if json.loads(index) != tasks.manifest(task_root):
         raise ManifestError(f"the task files differ from {task_root / 'manifest.json'}")
+    index_path, index_commit = _committed(task_root / "manifest.json")
 
     recorded = pinned.grader_image.get(image.architecture)
     if recorded != image.id:
@@ -260,6 +268,8 @@ def check_inputs(
         parcel_desk_tag=parcel_desk.TAG,
         parcel_desk_commit=pinned.parcel_desk_commit,
         task_manifest=pinned.task_manifest,
+        task_manifest_path=index_path,
+        task_manifest_commit=index_commit,
         grader_image=image.id,
         architecture=image.architecture,
         latticevine_revisions=revisions,
@@ -308,6 +318,21 @@ def start(
     )
     ledger.append(ledger_path, event)
     return event
+
+
+def _committed(path: Path) -> tuple[str, str | None]:
+    """A file's path within its Git repository, and the commit at HEAD if that
+    commit holds the file as it is now."""
+    try:
+        top = Path(
+            git("-C", path.parent, "rev-parse", "--show-toplevel").decode().strip()
+        )
+        relative = path.resolve().relative_to(top.resolve()).as_posix()
+        commit = git("-C", top, "rev-parse", "HEAD").decode().strip()
+        held = git("-C", top, "show", f"{commit}:{relative}")
+    except (RuntimeError, ValueError):
+        return path.as_posix(), None
+    return relative, commit if held == path.read_bytes() else None
 
 
 def _merge(shared: dict[str, Any], own: Any) -> Any:

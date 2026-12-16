@@ -1,0 +1,248 @@
+"""MLflow, logged from a study's ledger in a step that can be rerun.
+
+    a study                  one experiment, named after it
+    its comparison           one parent run
+    each physical attempt    one child run of the comparison
+
+Every run carries Twinseed's own run ID in the tag `twinseed.run_id` and is
+found again by it. A run already finished is left as it is. A run a crash
+left unfinished is logged again and finished: every value is logged at the
+time the ledger gives it, so MLflow keeps one copy of each. MLflow is only
+ever written here, from the ledger, and nothing is read back into the ledger.
+"""
+
+import gzip
+import json
+import os
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from twinseed import ledger
+from twinseed.runner import AttemptFinished, AttemptStarted
+
+if TYPE_CHECKING:
+    from mlflow import MlflowClient
+    from mlflow.entities import Run
+
+STORE = Path(".twinseed/mlflow")
+RUN_ID = "twinseed.run_id"
+PARENT = "mlflow.parentRunId"
+
+
+class TrackingError(Exception):
+    """The ledger cannot be logged."""
+
+
+def log(directory: Path, store: Path = STORE) -> int:
+    """Log the study in `directory` to the MLflow store in `store`, which is a
+    SQLite file and an artifact directory. Return how many runs it logged."""
+    events = ledger.read(directory / "ledger.jsonl", repair=False)
+    opened = [event for event in events if event["event"] == "comparison_started"]
+    if len(opened) != 1:
+        raise TrackingError(f"{directory} holds {len(opened)} comparisons, not one")
+    [comparison] = opened
+    started = {
+        event["run_id"]: AttemptStarted.model_validate(event)
+        for event in events
+        if event["event"] == "attempt_started"
+    }
+    attempts = [
+        AttemptFinished.model_validate(event)
+        for event in events
+        if event["event"] == "attempt_finished"
+    ]
+
+    client = _client(store)
+    name = comparison["study"]
+    experiment = client.get_experiment_by_name(name)
+    experiment_id = (
+        experiment.experiment_id
+        if experiment is not None
+        else client.create_experiment(
+            name, artifact_location=(store / "artifacts").resolve().as_uri()
+        )
+    )
+    runs = _runs(client, experiment_id)
+    logged = 0
+
+    parent = runs.get(comparison["run_id"])
+    if parent is None or parent.info.status != "FINISHED":
+        parent_id = _open(
+            client, experiment_id, parent, comparison["run_id"], name,
+            _millis(comparison["at"]), {},
+        )  # fmt: skip
+        _log_comparison(client, parent_id, comparison)
+        logged += 1
+    else:
+        parent_id = parent.info.run_id
+
+    for attempt in attempts:
+        found = runs.get(attempt.run_id)
+        if found is not None and found.info.status == "FINISHED":
+            continue
+        begun = started[attempt.run_id]
+        child_id = _open(
+            client, experiment_id, found, attempt.run_id,
+            f"{attempt.slot.id} #{attempt.attempt}", _millis(begun.at),
+            {PARENT: parent_id},
+        )  # fmt: skip
+        _log_attempt(client, child_id, directory, attempt)
+        client.set_terminated(child_id, "FINISHED", end_time=_millis(attempt.at))
+        logged += 1
+
+    if parent is None or parent.info.status != "FINISHED":
+        last = max([comparison["at"], *(attempt.at for attempt in attempts)])
+        client.set_terminated(parent_id, "FINISHED", end_time=_millis(last))
+    return logged
+
+
+def _client(store: Path) -> "MlflowClient":
+    # MLflow reads these when imported: no usage telemetry leaves the machine.
+    os.environ["MLFLOW_DISABLE_TELEMETRY"] = "true"
+    os.environ["MLFLOW_DISABLE_AGENT_HINT"] = "1"
+    from mlflow import MlflowClient
+
+    store.mkdir(parents=True, exist_ok=True)
+    return MlflowClient(tracking_uri=f"sqlite:///{(store / 'mlflow.db').resolve()}")
+
+
+def _runs(client: "MlflowClient", experiment_id: str) -> dict[str, "Run"]:
+    """Every run in the experiment, by Twinseed's run ID."""
+    found: dict[str, Run] = {}
+    token = None
+    while True:
+        page = client.search_runs([experiment_id], max_results=1000, page_token=token)
+        for run in page:
+            key = run.data.tags[RUN_ID]
+            if key in found:
+                raise TrackingError(f"two MLflow runs carry the run ID {key}")
+            found[key] = run
+        token = page.token
+        if not token:
+            return found
+
+
+def _open(
+    client: "MlflowClient",
+    experiment_id: str,
+    run: "Run | None",
+    run_id: str,
+    name: str,
+    start: int,
+    tags: dict[str, str],
+) -> str:
+    """The run to log into: the one a crash left unfinished, or a new one,
+    created with its key so a crash right after cannot hide it."""
+    if run is not None:
+        return str(run.info.run_id)
+    created = client.create_run(
+        experiment_id, start_time=start, tags={RUN_ID: run_id, **tags}, run_name=name
+    )
+    return str(created.info.run_id)
+
+
+def _log_comparison(
+    client: "MlflowClient", run: str, comparison: dict[str, Any]
+) -> None:
+    from mlflow.entities import Dataset, DatasetInput, InputTag
+
+    inputs = comparison["inputs"]
+    difference = comparison["difference"]
+    tags = {
+        "twinseed.kind": "comparison",
+        "twinseed.study": comparison["study"],
+        "twinseed.mode": comparison["mode"],
+        "twinseed.split": comparison["split"],
+        "twinseed.repetitions": str(comparison["repetitions"]),
+        "twinseed.manifest_digest": comparison["manifest_digest"],
+        "twinseed.difference": difference["field"],
+        "twinseed.difference.a": json.dumps(difference["a"]),
+        "twinseed.difference.b": json.dumps(difference["b"]),
+        "twinseed.variant.a": json.dumps(comparison["variants"]["a"], sort_keys=True),
+        "twinseed.variant.b": json.dumps(comparison["variants"]["b"], sort_keys=True),
+        "twinseed.inputs": json.dumps(inputs, sort_keys=True),
+        # A dataset digest holds at most 36 characters, so the whole one is here.
+        "twinseed.task_manifest_sha256": inputs["task_manifest"],
+    }
+    for key, value in tags.items():
+        client.set_tag(run, key, value)
+    source = {
+        "path": inputs["task_manifest_path"],
+        "commit": inputs["task_manifest_commit"],
+    }
+    dataset = Dataset(
+        name="task-manifest",
+        digest=inputs["task_manifest"].removeprefix("sha256:")[:36],
+        source_type="git",
+        source=json.dumps(source),
+    )
+    client.log_inputs(
+        run, [DatasetInput(dataset, [InputTag("mlflow.data.context", "tasks")])]
+    )
+
+
+def _log_attempt(
+    client: "MlflowClient", run: str, directory: Path, attempt: AttemptFinished
+) -> None:
+    from mlflow.entities import Metric, RunTag
+
+    tags = {
+        "twinseed.kind": "attempt",
+        "twinseed.slot": attempt.slot.id,
+        "twinseed.task": attempt.slot.task,
+        "twinseed.variant": attempt.slot.variant,
+        "twinseed.repetition": str(attempt.slot.repetition),
+        "twinseed.attempt": str(attempt.attempt),
+        "twinseed.mode": attempt.mode,
+        "twinseed.stop_reason": attempt.stop_reason,
+        "twinseed.scored": str(attempt.scored).lower(),
+        "twinseed.supersedes": attempt.supersedes,
+        "twinseed.prompt_digest": attempt.prompt_digest,
+        "twinseed.patch_digest": attempt.patch_digest,
+        "twinseed.verdict": attempt.verdict.outcome if attempt.verdict else None,
+        "twinseed.rejected": attempt.rejected,
+        "twinseed.failure": attempt.failure,
+    }
+    # A count the ledger does not have is unavailable, so it is not logged.
+    counts: dict[str, float | None] = {
+        "input_tokens": attempt.input_tokens,
+        "output_tokens": attempt.output_tokens,
+        "elapsed_seconds": attempt.elapsed_seconds,
+        "tool_calls": attempt.tool_calls,
+    }
+    if attempt.scored:
+        passed = attempt.verdict is not None and attempt.verdict.outcome == "pass"
+        counts["pass"] = float(passed)
+    at = _millis(attempt.at)
+    client.log_batch(
+        run,
+        metrics=[
+            Metric(key, float(value), at, 0)
+            for key, value in counts.items()
+            if value is not None
+        ],
+        tags=[RunTag(key, value) for key, value in tags.items() if value is not None],
+    )
+
+    with tempfile.TemporaryDirectory() as scratch:
+        files = Path(scratch)
+        if attempt.bundle is not None:
+            patch = gzip.decompress((directory / attempt.bundle).read_bytes())
+            (files / "candidate.patch").write_bytes(patch)
+        if attempt.record is not None:
+            record = json.loads((directory / attempt.record).read_text())
+            (files / "attempt_record.json").write_text(json.dumps(record, indent=2))
+            tool_events = json.dumps(record.get("tool_events", []), indent=2)
+            (files / "tool_events.json").write_text(tool_events)
+        if attempt.report is not None:
+            (files / "report.xml").write_bytes(
+                (directory / attempt.report).read_bytes()
+            )
+        if any(files.iterdir()):
+            client.log_artifacts(run, str(files))
+
+
+def _millis(utc: str) -> int:
+    return int(datetime.fromisoformat(utc).timestamp() * 1000)

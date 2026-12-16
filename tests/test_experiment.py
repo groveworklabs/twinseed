@@ -16,6 +16,13 @@ TASK_MANIFEST = "sha256:" + hashlib.sha256(tasks.MANIFEST.read_bytes()).hexdiges
 IMAGE = GraderImage("sha256:" + "a" * 64, "arm64")
 OTHER = "sha256:" + "b" * 64
 DECLARED = 'failed_check_setting = "focused-assertion/v1"'
+# The commit holding the task manifest as it is, if HEAD does.
+HEAD = git("rev-parse", "HEAD").decode().strip()
+HELD_AT = (
+    HEAD
+    if git("show", f"{HEAD}:tasks/manifest.json") == tasks.MANIFEST.read_bytes()
+    else None
+)
 
 
 def manifest(*, mode: str = "scripted", difference: str = "failed_check_setting",
@@ -150,6 +157,8 @@ def test_starting_writes_the_difference_and_input_digests_first(
         "parcel_desk_tag": parcel_desk.TAG,
         "parcel_desk_commit": parcel_desk.COMMIT,
         "task_manifest": TASK_MANIFEST,
+        "task_manifest_path": "tasks/manifest.json",
+        "task_manifest_commit": HELD_AT,
         "grader_image": IMAGE.id,
         "architecture": "arm64",
         "latticevine_revisions": None,

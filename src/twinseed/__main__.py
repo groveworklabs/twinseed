@@ -5,7 +5,15 @@ import json
 import sys
 from pathlib import Path
 
-from twinseed import experiment, grader, parcel_desk, qualification, study, tasks
+from twinseed import (
+    experiment,
+    grader,
+    parcel_desk,
+    qualification,
+    study,
+    tasks,
+    tracking,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,6 +46,16 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help=f"the study's directory; {study.STUDIES}/<study> by default",
     )
+    track = commands.add_parser(
+        "log", help="log a study's ledger to MLflow; safe to run again"
+    )
+    track.add_argument("directory", type=Path, metavar="study-directory")
+    track.add_argument(
+        "--store",
+        type=Path,
+        default=tracking.STORE,
+        help=f"the MLflow store's directory; {tracking.STORE} by default",
+    )
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -48,6 +66,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "manifest":
             text = json.dumps(tasks.manifest(), indent=2, sort_keys=True) + "\n"
             tasks.MANIFEST.write_text(text, encoding="utf-8")
+            return 0
+        if args.command == "log":
+            logged = tracking.log(args.directory, args.store)
+            print(f"Logged {logged} runs to {args.store}.")
             return 0
         if args.command == "run":
             return _run(args.manifest, args.directory, path)
@@ -61,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         parcel_desk.PinError,
         experiment.ManifestError,
         study.StudyError,
+        tracking.TrackingError,
         OSError,
         ValueError,
     ) as error:
