@@ -67,9 +67,13 @@ class Verdict:
     report: bytes = b""
 
 
-def build_image(clone: Path) -> GraderImage:
+def build_image(clone: Path, *, cache: bool = True) -> GraderImage:
     """Build the grader image for the pinned tag on this machine's architecture:
-    Python 3.12 with the application's locked dependencies, dev group included."""
+    Python 3.12 with the application's locked dependencies, dev group included.
+
+    The build is reproducible: the same inputs give the same image ID on any
+    machine of the same architecture, with or without Docker's build cache.
+    """
     parcel_desk.verify(clone)
     with tempfile.TemporaryDirectory() as scratch:
         context = Path(scratch)
@@ -82,11 +86,16 @@ def build_image(clone: Path) -> GraderImage:
             tar.extractall(context, filter="data")
         archive.unlink()
         (context / "Dockerfile").write_text(DOCKERFILE)
-        # No provenance attestation: it records build times, so the same inputs
-        # would get a new image ID on every build and requalify every task.
+        # Build times would give the same inputs a new image ID on every fresh
+        # build: no provenance attestation, which records them, and every
+        # timestamp in the image, its layers' files included, set to 1970.
         _docker(
             "build", "--quiet", "--provenance=false", "--iidfile", str(context / "id"),
-            "--tag", f"twinseed-grader:{parcel_desk.TAG}", str(context), timeout=900,
+            *([] if cache else ["--no-cache"]),
+            "--build-arg", "SOURCE_DATE_EPOCH=0",
+            "--output", f"type=image,name=twinseed-grader:{parcel_desk.TAG},"
+            "rewrite-timestamp=true",
+            str(context), timeout=900,
         )  # fmt: skip
         image = (context / "id").read_text().strip()
     architecture = _docker("image", "inspect", "--format", "{{.Architecture}}", image)

@@ -66,8 +66,10 @@ def test_the_image_holds_the_apps_locked_dependencies(image: GraderImage) -> Non
     assert versions == [locked["pytest"], locked["tzdata"]]
     assert image.architecture == host
     assert image.id.startswith("sha256:")
-    # Unchanged inputs keep their image, so qualification records stay valid.
+    # Unchanged inputs keep their image, so qualification records stay valid,
+    # even when it is built again from nothing, as on a fresh CI runner.
     assert build_image(CLONE) == image
+    assert build_image(CLONE, cache=False) == image
 
 
 def test_the_base_fails_and_the_reference_patch_passes(image: GraderImage) -> None:
