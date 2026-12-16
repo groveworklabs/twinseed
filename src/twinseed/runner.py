@@ -15,10 +15,10 @@ finished is an infrastructure failure. A slot whose attempt failed on the
 driver's side, for the infrastructure or with a rejected record, is tried once
 more, and the retry names the attempt it supersedes. A grader fault never runs
 the agent again: the grader grades the same patch once more, and a second fault
-leaves the attempt unscored. So an attempt is scored unless it failed on the
-driver's side or the grader could not grade it, and each slot has at most one
-scored attempt. A scored attempt passes only if it finished by itself and its
-patch passed.
+leaves an attempt that finished by itself unscored. So an attempt is scored
+unless it failed on the driver's side or the grader could not grade it, and
+each slot has at most one scored attempt. A scored attempt passes only if it
+finished by itself and its patch passed.
 """
 
 import gzip
@@ -132,8 +132,12 @@ class AttemptFinished(ledger.Event):
 
     @property
     def scored(self) -> bool:
+        # A capped attempt fails whatever its grading, so only one that
+        # finished by itself can be left ungradable by the grader.
         ungradable = (
-            self.verdict is not None and self.verdict.outcome == "grader_failure"
+            self.stop_reason == "finished"
+            and self.verdict is not None
+            and self.verdict.outcome == "grader_failure"
         )
         return not self.retryable and not ungradable
 

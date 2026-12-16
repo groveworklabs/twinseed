@@ -187,7 +187,7 @@ def _report(directory: Path, store: Path, out: Path | None) -> int:
     report.reconcile(built, report.tally(log))
     (out / "report.html").write_text(report.render(built), encoding="utf-8")
     for variant in ("a", "b"):
-        passed, scored = built.totals.get(variant, (0, 0))
+        passed, scored = built.totals[variant]
         print(f"{variant.upper()} passed {passed} of {scored}.")
     _inconclusive(len(built.incomplete), len(built.pairs))
     print(f"The report is {out / 'report.html'}.")

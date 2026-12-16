@@ -127,6 +127,9 @@ def build(export: Path) -> Report:
             ).fetchall()
         ]
     complete = [pair for pair in pairs if pair.outcome != "incomplete"]
+    counted = {(pair.task, pair.repetition) for pair in complete}
+    for slot in slots:
+        slot["withheld"] = (slot["task"], slot["repetition"]) not in counted
     totals = {
         "a": (sum(pair.a is True for pair in complete), len(complete)),
         "b": (sum(pair.b is True for pair in complete), len(complete)),
@@ -176,13 +179,14 @@ def render(report: Report) -> str:
     by_task: dict[str, dict[str, Any]] = {}
     for task in tasks:
         pairs = [pair for pair in report.pairs if pair.task == task]
+        complete = [pair for pair in pairs if pair.outcome != "incomplete"]
         by_task[task] = {
             "pairs": pairs,
             "attempts": [a for a in report.attempts if a["task"] == task],
             "counts": {o: sum(p.outcome == o for p in pairs) for o in OUTCOMES},
             "rates": {
-                "a": _rate([pair.a for pair in pairs]),
-                "b": _rate([pair.b for pair in pairs]),
+                "a": _rate([pair.a for pair in complete]),
+                "b": _rate([pair.b for pair in complete]),
             },
         }
     groups = {

@@ -5,12 +5,13 @@ its base fails three checks and its reference patch passes them.
 """
 
 import subprocess
+import tarfile
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from twinseed import parcel_desk
+from twinseed import grader, parcel_desk
 from twinseed.grader import GraderImage, Verdict, build_image, grade, judge
 from twinseed.qualification import cheat_files
 from twinseed.workspace import Limits, build
@@ -136,6 +137,32 @@ def test_a_container_fault_is_a_grader_failure_graded_once_more() -> None:
     assert [v.outcome for v in verdicts] == ["grader_failure", "grader_failure"]
     assert verdicts[0].patch_digest == verdicts[1].patch_digest
     assert "docker create failed" in verdicts[0].reason
+
+
+@pytest.mark.parametrize(
+    "error",
+    [tarfile.TarError("a broken archive"), KeyError("Status"), ValueError("not JSON")],
+)
+def test_an_unexpected_grader_error_is_a_grader_failure_graded_once_more(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def broken(*args: object) -> None:
+        raise error
+
+    monkeypatch.setattr(grader, "export_base", broken)
+
+    verdicts = grade(
+        b"",
+        start_patch=b"",
+        checks=NICKNAME / "checks",
+        required=REQUIRED,
+        clone=CLONE,
+        image=GraderImage("sha256:" + "0" * 64, "none"),
+        limits=LIMITS,
+        timeout=60,
+    )
+
+    assert [v.outcome for v in verdicts] == ["grader_failure", "grader_failure"]
 
 
 CASE = '<testcase classname="t" name="{}"{}>'

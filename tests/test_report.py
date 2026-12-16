@@ -7,9 +7,11 @@ import pytest
 from mlflow import MlflowClient
 from test_tracking import study
 
-from twinseed import ledger, report, tracking
+from twinseed import ledger, report, runner, tracking
 from twinseed.__main__ import main
 from twinseed.report import ReportError
+from twinseed.runner import INFRASTRUCTURE_FAILURE, Result, Slot
+from twinseed.study import outcomes
 
 
 def logged(
@@ -153,3 +155,40 @@ def test_a_scheduled_slot_that_never_ran_is_audited_and_its_pair_withheld(
     html = report.render(built)
     assert "Inconclusive: 1 of 2 pairs is incomplete" in html
     assert "not run" in html.split("Denominator audit")[1]
+
+
+def test_a_ledger_from_before_the_schedule_was_recorded_still_logs_and_reports(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory, store, out = tmp_path / "study", tmp_path / "mlflow", tmp_path / "out"
+    study(directory)
+
+    def lost(slot: Slot, run_id: str) -> Result:
+        return Result(INFRASTRUCTURE_FAILURE, None, None, None, None)
+
+    # A second task whose every try failed for the infrastructure.
+    two = [
+        Slot(task="two", variant="a", repetition=1),
+        Slot(task="two", variant="b", repetition=1),
+    ]
+    runner.run(directory, two, lost, mode="scripted")
+    # As a v0.1.0 ledger was: no schedule, and no re-grade field.
+    log = directory / "ledger.jsonl"
+    events = [json.loads(line) for line in log.read_text().splitlines()]
+    for event in events:
+        event.pop("tasks", None)
+        event.pop("regraded", None)
+    log.write_text("".join(json.dumps(event) + "\n" for event in events))
+
+    tracking.log(directory, store)
+    assert (
+        main(["report", str(directory), "--store", str(store), "--out", str(out)]) == 0
+    )
+    assert "Inconclusive: 1 of 2 pairs incomplete" in capsys.readouterr().out
+
+    built = report.build(out)
+    assert [(pair.task, pair.outcome) for pair in built.pairs] == [
+        ("one", "only A"),
+        ("two", "incomplete"),
+    ]
+    assert outcomes(directory) == {("one", 1): {"a": True, "b": False}, ("two", 1): {}}

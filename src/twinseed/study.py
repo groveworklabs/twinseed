@@ -181,8 +181,8 @@ def outcomes(directory: Path) -> dict[tuple[str, int], dict[str, bool]]:
         if event["event"] != "attempt_finished":
             continue
         done = runner.AttemptFinished.model_validate(event)
+        # A ledger from before the schedule was recorded has the pairs it ran.
+        pair = found.setdefault((done.slot.task, done.slot.repetition), {})
         if done.scored:
-            found.setdefault((done.slot.task, done.slot.repetition), {})[
-                done.slot.variant
-            ] = done.passed
+            pair[done.slot.variant] = done.passed
     return found

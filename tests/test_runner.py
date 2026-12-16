@@ -141,3 +141,25 @@ def test_a_final_grader_failure_is_neither_scored_nor_tried_again(
     assert finished["verdict"]["outcome"] == "grader_failure"
     assert finished["regraded"] == "no container"
     assert not AttemptFinished.model_validate(finished).scored
+
+
+@pytest.mark.parametrize("cap", ["timed_out", "tool_budget_exhausted"])
+def test_a_capped_attempt_stays_a_scored_fail_when_its_grading_faults(
+    cap: str,
+) -> None:
+    capped = AttemptFinished.model_validate(
+        {
+            "run_id": "capped",
+            "slot": {"task": "one", "variant": "b", "repetition": 1},
+            "attempt": 1,
+            "mode": "scripted",
+            "supersedes": None,
+            "stop_reason": cap,
+            "verdict": {
+                "outcome": "grader_failure", "reason": "no container",
+                "cases": {}, "exit_status": None, "image": IMAGE.id,
+            },
+        }
+    )  # fmt: skip
+
+    assert capped.scored and not capped.passed and not capped.retryable

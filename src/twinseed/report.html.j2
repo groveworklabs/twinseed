@@ -37,13 +37,13 @@ Incomplete pairs are withheld from the totals; the denominator audit lists them.
 <h2>Pass rate</h2>
 <table>
 <tr><th>Variant</th><th>Setting</th><th>Passed</th><th>Complete pairs</th></tr>
-{% for variant in ["a", "b"] %}{% set passed, scored = totals.get(variant, (0, 0)) %}
+{% for variant in ["a", "b"] %}{% set passed, scored = totals[variant] %}
 <tr><td>{{ variant | upper }}</td><td><code>{{ difference[variant] }}</code></td>
 <td class="number">{{ passed }}/{{ scored }}</td><td class="number">{{ scored }}</td></tr>
 {% endfor %}
 </table>
 <svg width="460" height="76" viewBox="0 0 460 76" role="img" aria-label="Pass rate of A and B">
-{% for variant in ["a", "b"] %}{% set passed, scored = totals.get(variant, (0, 0)) %}{% set y = loop.index0 * 36 %}
+{% for variant in ["a", "b"] %}{% set passed, scored = totals[variant] %}{% set y = loop.index0 * 36 %}
 <text x="0" y="{{ y + 22 }}" font-size="14">{{ variant | upper }}</text>
 <rect x="24" y="{{ y + 6 }}" width="300" height="24" fill="#eaeef2"/>
 <rect x="24" y="{{ y + 6 }}" width="{{ (300 * passed / scored) | round(1) if scored else 0 }}" height="24" fill="{{ '#0969da' if variant == 'a' else '#8250df' }}"/>
@@ -125,7 +125,7 @@ Incomplete pairs are withheld from the totals; the denominator audit lists them.
 {% for slot in slots %}
 <tr><td>{{ slot.task }}, {{ slot.variant | upper }}, repetition {{ slot.repetition }}</td>
 <td class="number">{{ slot.attempts }}</td><td class="number">{{ slot.scored }}</td>
-<td>{% if slot.attempts == 0 %}<span class="muted">not run</span>{% elif slot.pass is none %}<span class="muted">not scored</span>{% elif slot.pass %}<span class="pass">pass</span>{% else %}<span class="fail">fail</span>{% endif %}</td></tr>
+<td>{% if slot.attempts == 0 %}<span class="muted">not run</span>{% elif slot.pass is none %}<span class="muted">not scored</span>{% else %}{% if slot.pass %}<span class="pass">pass</span>{% else %}<span class="fail">fail</span>{% endif %}{% if slot.withheld %} <span class="muted">(pair withheld)</span>{% endif %}{% endif %}</td></tr>
 {% endfor %}
 </table>
 </details>

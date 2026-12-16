@@ -17,7 +17,17 @@ from typing import Any
 import pytest
 from mlflow import MlflowClient
 
-from twinseed import grader, ledger, parcel_desk, report, scripted, study, tracking
+from twinseed import (
+    grader,
+    ledger,
+    parcel_desk,
+    qualification,
+    report,
+    scripted,
+    study,
+    tasks,
+    tracking,
+)
 from twinseed.__main__ import main
 from twinseed.grader import GraderImage, Verdict
 from twinseed.runner import Slot
@@ -72,6 +82,10 @@ def faulted(tmp_path_factory: pytest.TempPathFactory, image: GraderImage) -> Fau
             )  # fmt: skip
         return once(candidate, *args)
 
+    # Qualify first, so that no fault lands on qualification's grading of the
+    # same bytes: timezone-boundary B's patch is that task's second patch.
+    for toml in sorted(Path("tasks").glob("*/task.toml")):
+        qualification.qualify(tasks.load(toml.parent), clone=CLONE, image=image)
     with pytest.MonkeyPatch.context() as patched:
         patched.setattr(scripted, "driver", driver)
         patched.setattr(grader, "_grade_once", grade_once)
@@ -166,6 +180,11 @@ def test_an_incomplete_pair_makes_the_result_inconclusive(faulted: Faulted) -> N
     ]
     html = report.render(built)
     assert "Inconclusive: 1 of 6 pairs is incomplete" in html
+    # The withheld pair draws no bar in the task chart, and its scored side
+    # says it is not counted.
+    row = html.split(">rounding-rule</text>")[1].split("<text")[0]
+    assert "#0969da" not in row and "#8250df" not in row
+    assert 'pass</span> <span class="muted">(pair withheld)</span>' in html
 
 
 def test_both_commands_count_complete_pairs_and_say_inconclusive(
