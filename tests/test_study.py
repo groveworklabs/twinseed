@@ -2,8 +2,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mlflow import MlflowClient
 
-from twinseed import ledger, parcel_desk, scripted, study
+from twinseed import ledger, parcel_desk, report, scripted, study, tracking
 from twinseed.experiment import Sampling, Variant, load
 from twinseed.grader import GraderImage
 from twinseed.runner import Slot
@@ -132,3 +133,60 @@ def test_a_ledger_holds_one_comparison(tmp_path: Path, image: GraderImage) -> No
 
     with pytest.raises(StudyError, match="another manifest"):
         study.run(MANIFEST, tmp_path, clone=CLONE, image=image)
+
+
+def test_an_attempt_cut_off_by_a_cap_fails_though_its_patch_passes(
+    tmp_path: Path, image: GraderImage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    canned = scripted.driver
+    caps = {"a": "timed_out", "b": "tool_budget_exhausted"}
+
+    def driver(directory: Path) -> scripted.Driver:
+        drive = canned(directory)
+
+        def cut_off(slot: Slot, run_id: str) -> tuple[dict[str, Any], bytes | None]:
+            found, patch = drive(slot, run_id)
+            if slot.task == "timezone-boundary":
+                found["stop_reason"] = caps[slot.variant]
+            return found, patch
+
+        return cut_off
+
+    monkeypatch.setattr(scripted, "driver", driver)
+
+    study.run(MANIFEST, tmp_path, clone=CLONE, image=image)
+
+    # The grader's verdict on each correct patch is still recorded.
+    events = ledger.read(tmp_path / "ledger.jsonl")
+    cut = {
+        event["stop_reason"]: event
+        for event in events
+        if event["event"] == "attempt_finished"
+        and event["slot"]["task"] == "timezone-boundary"
+    }
+    assert {stop: event["verdict"]["outcome"] for stop, event in cut.items()} == {
+        "timed_out": "pass",
+        "tool_budget_exhausted": "pass",
+    }
+    # But neither attempt counts as a pass, in the ledger, MLflow or the report.
+    assert study.outcomes(tmp_path)[("timezone-boundary", 1)] == {
+        "a": False,
+        "b": False,
+    }
+    store = tmp_path / "mlflow"
+    tracking.log(tmp_path, store)
+    client = MlflowClient(tracking_uri=f"sqlite:///{store / 'mlflow.db'}")
+    experiment = client.get_experiment_by_name("scripted")
+    assert experiment is not None
+    for event in cut.values():
+        [run] = client.search_runs(
+            [experiment.experiment_id],
+            f"tags.`twinseed.run_id` = '{event['run_id']}'",
+        )
+        assert run.data.metrics["pass"] == 0.0
+    out = tmp_path / "export"
+    tracking.export(store, "scripted", events[0]["run_id"], out)
+    built = report.build(out)
+    report.reconcile(built, report.tally(tmp_path / "ledger.jsonl"))
+    assert built.totals == {"a": (2, 6), "b": (3, 6)}
+    assert {p.task: p.outcome for p in built.pairs}["timezone-boundary"] == "neither"

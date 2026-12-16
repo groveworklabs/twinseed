@@ -378,8 +378,7 @@ def _log_attempt(
         "tool_calls": attempt.tool_calls,
     }
     if attempt.scored:
-        passed = attempt.verdict is not None and attempt.verdict.outcome == "pass"
-        counts["pass"] = float(passed)
+        counts["pass"] = float(attempt.passed)
     at = _millis(attempt.at)
     client.log_batch(
         run,

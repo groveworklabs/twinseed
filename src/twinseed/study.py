@@ -8,7 +8,6 @@ and checked against its variant. A record that fails either is rejected: its
 attempt is not graded and not scored.
 """
 
-import hashlib
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -84,9 +83,7 @@ def run(
     opened = [
         event for event in ledger.read(log) if event["event"] == "comparison_started"
     ]
-    if opened and opened[0]["manifest_digest"] != (
-        f"sha256:{hashlib.sha256(text).hexdigest()}"
-    ):
+    if opened and opened[0]["manifest_digest"] != ledger.digest(text):
         raise StudyError(f"{log} records a comparison from another manifest")
     experiment.check_inputs(manifest, clone=clone, image=image, task_root=task_root)
 
@@ -170,5 +167,5 @@ def outcomes(directory: Path) -> dict[tuple[str, int], dict[str, bool]]:
         if done.scored:
             found.setdefault((done.slot.task, done.slot.repetition), {})[
                 done.slot.variant
-            ] = done.verdict is not None and done.verdict.outcome == "pass"
+            ] = done.passed
     return found

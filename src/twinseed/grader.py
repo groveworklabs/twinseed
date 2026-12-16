@@ -7,7 +7,6 @@ report, such as `test_store_nickname::test_store_nickname`.
 """
 
 import functools
-import hashlib
 import json
 import os
 import shutil
@@ -20,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from twinseed import parcel_desk
+from twinseed import ledger, parcel_desk
 from twinseed.workspace import Limits, export_base, git
 
 # The base images are pinned inputs: moving either reruns qualification.
@@ -172,7 +171,7 @@ def _grade_once(
 ) -> Verdict:
     verdict = functools.partial(
         Verdict,
-        patch_digest=f"sha256:{hashlib.sha256(candidate).hexdigest()}",
+        patch_digest=ledger.digest(candidate),
         image=image,
     )
     try:

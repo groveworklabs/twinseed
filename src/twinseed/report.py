@@ -6,7 +6,6 @@ them as tables and inline SVG, with no script and nothing fetched, so the
 report opens with the network off.
 """
 
-import hashlib
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -88,7 +87,7 @@ def build(export: Path) -> Report:
                 " FROM runs WHERE kind = 'attempt' AND scored GROUP BY variant"
             ).fetchall()
         }
-    digest = f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+    digest = ledger.digest(path.read_bytes())
     return Report(comparison, pairs, attempts, totals, digest)
 
 
@@ -100,8 +99,7 @@ def tally(log: Path) -> dict[str, bool]:
             continue
         attempt = AttemptFinished.model_validate(event)
         if attempt.scored:
-            verdict = attempt.verdict
-            passed[attempt.run_id] = verdict is not None and verdict.outcome == "pass"
+            passed[attempt.run_id] = attempt.passed
     return passed
 
 

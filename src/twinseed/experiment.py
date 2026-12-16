@@ -38,7 +38,6 @@ field, which is a harness setting: every model budget and cap is the same for
 both. Drivers read their settings only from the resolved variants.
 """
 
-import hashlib
 import json
 import tomllib
 import uuid
@@ -225,7 +224,7 @@ def check_inputs(
     parcel_desk.verify(clone)
 
     index = (task_root / "manifest.json").read_bytes()
-    if (found := _digest(index)) != pinned.task_manifest:
+    if (found := ledger.digest(index)) != pinned.task_manifest:
         raise ManifestError(
             f"the task manifest is {found}, not the recorded {pinned.task_manifest}"
         )
@@ -257,7 +256,7 @@ def check_inputs(
                     f"the Latticevine clone at {latticevine} does not hold {revision}"
                 ) from error
         with model_file.open("rb") as file:
-            found = "sha256:" + hashlib.file_digest(file, "sha256").hexdigest()
+            found = ledger.digest(file)
         if found != pinned.model_file:
             raise ManifestError(
                 f"the model file {model_file} is {found},"
@@ -309,7 +308,7 @@ def start(
         mode=manifest.mode,
         split=manifest.split,
         repetitions=manifest.repetitions,
-        manifest_digest=_digest(text),
+        manifest_digest=ledger.digest(text),
         difference=Difference(
             field=field, a=getattr(manifest.a, field), b=getattr(manifest.b, field)
         ),
@@ -359,7 +358,3 @@ def _names(fields: list[str]) -> str:
     return (
         fields[0] if len(fields) == 1 else f"{', '.join(fields[:-1])} and {fields[-1]}"
     )
-
-
-def _digest(data: bytes) -> str:
-    return "sha256:" + hashlib.sha256(data).hexdigest()
