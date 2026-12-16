@@ -2,7 +2,7 @@
 
 A paired evaluation lab for coding-agent harness changes.
 
-> **Status:** pre-release. The first session has set the direction, and `v0.1.0` (scripted comparison on the pinned shop) is next. Only the package scaffold exists: none of the capabilities below is available yet.
+> **Status:** `v0.1.0`, a scripted comparison on the pinned shop. Twinseed qualifies its six development tasks, runs a scripted study through the whole evaluator into the ledger, MLflow and an HTML report, and runs the six governance cases on local doubles. Live attempts on Latticevine, statistics and the held-out study come in later releases ([roadmap](docs/ROADMAP.md)).
 
 ## Why Twinseed?
 
@@ -11,6 +11,35 @@ A team edits its agent's instructions, adds a tool and upgrades the model in one
 Twinseed compares two versions of a coding-agent harness that differ in one declared behaviour, on the same maintenance tasks, with the model and budgets held fixed. It grades every patch independently, against checks the agent never saw. It reports pass rate and cost side by side, with task-level uncertainty, so that a regression is as easy to see as a win.
 
 Twinseed is the evaluation part of the Grovework Labs flagship trio. It drives Latticevine's agent workflow, and it checks Briarhedge's approval gateway with six governance cases that count committed effects from the writer's own records, never from what the agent says.
+
+## Quickstart: the scripted demo
+
+You need Git, [uv](https://docs.astral.sh/uv/) 0.13.7 or later, and Docker running. No model and no API key are needed.
+
+```bash
+git clone --branch v0.1.0 https://github.com/groveworklabs/twinseed.git
+cd twinseed
+uv sync --locked
+uv run twinseed parcel-desk
+uv run twinseed run studies/scripted/manifest.toml
+uv run twinseed log .twinseed/studies/scripted
+uv run twinseed report .twinseed/studies/scripted
+```
+
+`twinseed parcel-desk` clones the pinned Parcel Desk application. `twinseed run` then:
+1. builds the grader image;
+2. qualifies the six development tasks;
+3. runs twelve scripted attempts, A and B on each task.
+
+It prints each pair and ends with `A passed 3 of 6.` and `B passed 4 of 6.`. `twinseed log` writes the study to a local MLflow store. `twinseed report` exports it, checks it against an independent tally from the ledger, and writes `.twinseed/studies/scripted/export/report.html`, which opens with the network off. The first run takes a minute or two, mostly to build the image.
+
+`uv run twinseed cases` runs the six governance cases against a faithful local double, and all six pass. `uv run twinseed cases --double duplicating` runs them against a double that commits a retried preview twice: its lost-response case fails, although its receipt check passes.
+
+The scripted manifest pins the grader image by its ID:
+- arm64, built by Docker Desktop 29.10;
+- amd64, built on GitHub's Ubuntu runners.
+
+If your Docker builds the image to another ID, `twinseed run` stops and names both IDs, as it does for any pinned input that differs.
 
 ## Architecture
 
