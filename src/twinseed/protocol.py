@@ -87,7 +87,7 @@ def analyse(
     """Build the report from the export, with the bootstrap settings of the
     protocol in `text` when there is one; check it against the ledger's own
     tally; and give the protocol's verdict."""
-    rules = load(text) if text else None
+    rules = None if text is None else load(text)
     settings = (
         rules.bootstrap.model_dump(exclude={"zero_standard_error"}) if rules else {}
     )

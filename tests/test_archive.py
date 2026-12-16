@@ -4,6 +4,8 @@ the report rebuilt from them with no model, network or tracking server."""
 import io
 import json
 import socket
+import subprocess
+import sys
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -11,7 +13,7 @@ from typing import Any
 import pytest
 from test_tracking import study
 
-from twinseed import archive, ledger, parcel_desk, tracking
+from twinseed import archive, ledger, parcel_desk, protocol, tracking
 from twinseed.__main__ import main
 from twinseed.archive import ArchiveError
 
@@ -85,6 +87,15 @@ def test_the_archive_holds_the_sanitised_ledger_and_the_export(
     written = archive.write(directory, store=store, clone=CLONE, protocol=PROTOCOL)
 
     assert written == directory / "scripted-archive.tar.gz"
+    # No member names the account that wrote it.
+    with tarfile.open(written) as tar:
+        for member in tar.getmembers():
+            assert (member.uname, member.gname, member.uid, member.gid) == (
+                "",
+                "",
+                0,
+                0,
+            )
     files = members(written)
     assert {"scripted/ledger.jsonl", "scripted/export/export.jsonl"} <= files.keys()
     assert files["scripted/protocol.toml"] == PROTOCOL.read_bytes()
@@ -184,3 +195,75 @@ def test_a_rebuild_fails_when_the_export_and_the_ledger_disagree(
 
     assert "disagrees with the ledger" in capsys.readouterr().err
     assert not list((tmp_path / "out").rglob("report.html"))
+
+
+def test_a_home_directory_of_root_leaves_the_archive_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory, store = logged(tmp_path)
+    monkeypatch.setattr(Path, "home", lambda: Path("/"))
+
+    written = archive.write(directory, store=store, clone=CLONE)
+
+    files = members(written)
+    # Every / is still a /: no path was rewritten as if it were the home.
+    assert b"twinseed-ledger/v1" in files["scripted/ledger.jsonl"]
+    assert b"~" not in files["scripted/ledger.jsonl"]
+    assert main(["rebuild", str(written), "--out", str(tmp_path / "rebuilt")]) == 0
+
+
+def test_an_empty_protocol_is_refused_everywhere(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory, store = logged(tmp_path)
+    empty = tmp_path / "protocol.toml"
+    empty.write_text("")
+
+    assert main(["report", str(directory), "--store", str(store),
+                 "--protocol", str(empty)]) == 1  # fmt: skip
+    assert "the protocol is not valid" in capsys.readouterr().err
+    with pytest.raises(protocol.ProtocolError):
+        archive.write(directory, store=store, clone=CLONE, protocol=empty)
+    assert not (directory / "scripted-archive.tar.gz").exists()
+
+
+def test_a_rebuild_into_a_directory_in_use_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory, store = logged(tmp_path)
+    written = archive.write(directory, store=store, clone=CLONE)
+    used = tmp_path / "used"
+    used.mkdir()
+    (used / "protocol.toml").write_text(PROTOCOL.read_text())
+
+    assert main(["rebuild", str(written), "--out", str(used)]) == 1
+
+    assert "is not empty" in capsys.readouterr().err
+
+
+def test_an_ordinary_hyphenated_name_is_not_a_credential(tmp_path: Path) -> None:
+    (tmp_path / "names.txt").write_text(
+        "task-pickup-deadline-for-returns risk-of-a-double-collection-at-close\n"
+    )
+    (tmp_path / "key.txt").write_text("key: sk-" + "Ab3" * 8 + "\n")
+
+    assert archive.check(tmp_path) == ["a credential in key.txt"]
+
+
+def test_rebuild_needs_nothing_only_posix_systems_have(tmp_path: Path) -> None:
+    directory, store = logged(tmp_path)
+    written = archive.write(directory, store=store, clone=CLONE)
+    without = "; ".join(
+        f"sys.modules[{name!r}] = None"
+        for name in ("fcntl", "pwd", "grp", "termios", "resource")
+    )
+
+    rebuilt = subprocess.run(
+        [sys.executable, "-c",
+         f"import sys; {without}; from twinseed.__main__ import main;"
+         f" sys.exit(main(['rebuild', {str(written)!r}, '--out',"
+         f" {str(tmp_path / 'rebuilt')!r}]))"],
+        capture_output=True, text=True, timeout=120,
+    )  # fmt: skip
+
+    assert rebuilt.returncode == 0, rebuilt.stderr

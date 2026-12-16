@@ -14,7 +14,6 @@ Only one run of a study goes at a time. Each holds an exclusive lock on
 the run ends, however it ends. A second run stops before it reads the ledger.
 """
 
-import fcntl
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -81,6 +80,8 @@ def run(
     task_root: Path = tasks.MANIFEST.parent,
 ) -> None:
     """Run the study, or resume it from the ledger in `directory`."""
+    import fcntl  # POSIX only: imported here so that the rest runs anywhere
+
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / "run.lock").open("w") as lock:
         try:
