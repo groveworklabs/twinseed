@@ -31,13 +31,15 @@ def verdict(outcome: str) -> Verdict:
     )  # fmt: skip
 
 
-def study(directory: Path) -> None:
-    """A comparison of one task: A passes; B fails for the infrastructure,
-    then its retry fails the checks, with no token counts reported."""
+def study(directory: Path, scheduled: tuple[str, ...] = ("one",)) -> None:
+    """A comparison of task one: A passes; B fails for the infrastructure,
+    then its retry fails the checks, with no token counts reported. Any other
+    task scheduled never runs."""
     directory.mkdir()
     experiment.start(
-        MANIFEST, ledger_path=directory / "ledger.jsonl", clone=CLONE, image=IMAGE
-    )
+        MANIFEST, ledger_path=directory / "ledger.jsonl", clone=CLONE, image=IMAGE,
+        tasks=list(scheduled),
+    )  # fmt: skip
     tried: list[Slot] = []
 
     def attempt(slot: Slot, run_id: str) -> Result:

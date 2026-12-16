@@ -182,6 +182,8 @@ class ComparisonStarted(ledger.Event):
     mode: Mode
     split: Literal["development", "held-out"]
     repetitions: int
+    # The tasks it schedules, in order: with the repetitions, its every slot.
+    tasks: list[str] = Field(min_length=1)
     manifest_digest: str = Field(pattern=DIGEST)
     difference: Difference
     variants: dict[Literal["a", "b"], Variant]
@@ -282,6 +284,7 @@ def start(
     ledger_path: Path,
     clone: Path,
     image: GraderImage,
+    tasks: list[str],
     latticevine: Path | None = None,
     model_file: Path | None = None,
     task_root: Path = tasks.MANIFEST.parent,
@@ -308,6 +311,7 @@ def start(
         mode=manifest.mode,
         split=manifest.split,
         repetitions=manifest.repetitions,
+        tasks=tasks,
         manifest_digest=ledger.digest(text),
         difference=Difference(
             field=field, a=getattr(manifest.a, field), b=getattr(manifest.b, field)

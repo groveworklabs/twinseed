@@ -237,10 +237,13 @@ def _grade_once(
                 exit_status=state["ExitCode"],
                 report=report,
             )
+    # Any fault of the grader's own, such as unreadable output from Docker, is a
+    # grader failure, graded once more; it never runs the agent again.
     except (
-        OSError, RuntimeError, subprocess.SubprocessError, parcel_desk.PinError
+        OSError, RuntimeError, subprocess.SubprocessError, parcel_desk.PinError,
+        KeyError, ValueError, tarfile.TarError,
     ) as error:  # fmt: skip
-        return verdict("grader_failure", str(error))
+        return verdict("grader_failure", f"{type(error).__name__}: {error}")
 
 
 def _docker(*args: str, timeout: float = 120) -> str:

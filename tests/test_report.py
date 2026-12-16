@@ -7,16 +7,20 @@ import pytest
 from mlflow import MlflowClient
 from test_tracking import study
 
-from twinseed import ledger, report, tracking
+from twinseed import ledger, report, runner, tracking
 from twinseed.__main__ import main
 from twinseed.report import ReportError
+from twinseed.runner import INFRASTRUCTURE_FAILURE, Result, Slot
+from twinseed.study import outcomes
 
 
-def logged(tmp_path: Path) -> tuple[Path, Path, dict[str, Any]]:
-    """A logged one-task study in which only A passes: its directory, its
+def logged(
+    tmp_path: Path, scheduled: tuple[str, ...] = ("one",)
+) -> tuple[Path, Path, dict[str, Any]]:
+    """A logged study in which only A passes task one: its directory, its
     MLflow store and its comparison event."""
     directory, store = tmp_path / "study", tmp_path / "mlflow"
-    study(directory)
+    study(directory, scheduled)
     tracking.log(directory, store)
     [comparison] = [
         event
@@ -26,8 +30,10 @@ def logged(tmp_path: Path) -> tuple[Path, Path, dict[str, Any]]:
     return directory, store, comparison
 
 
-def exported(tmp_path: Path) -> tuple[Path, Path]:
-    directory, store, comparison = logged(tmp_path)
+def exported(
+    tmp_path: Path, scheduled: tuple[str, ...] = ("one",)
+) -> tuple[Path, Path]:
+    directory, store, comparison = logged(tmp_path, scheduled)
     out = tmp_path / "export"
     tracking.export(store, comparison["study"], comparison["run_id"], out)
     return directory, out
@@ -125,3 +131,64 @@ def test_the_command_writes_no_report_that_disagrees_with_the_ledger(
     )
     assert "disagrees with the ledger" in capsys.readouterr().err
     assert not (out / "report.html").exists()
+
+
+def test_a_scheduled_slot_that_never_ran_is_audited_and_its_pair_withheld(
+    tmp_path: Path,
+) -> None:
+    directory, out = exported(tmp_path, scheduled=("one", "two"))
+
+    built = report.build(out)
+    report.reconcile(built, report.tally(directory / "ledger.jsonl"))
+
+    assert [(s["task"], s["variant"], s["attempts"]) for s in built.slots] == [
+        ("one", "a", 1),
+        ("one", "b", 2),
+        ("two", "a", 0),
+        ("two", "b", 0),
+    ]
+    assert [(p.task, p.outcome) for p in built.pairs] == [
+        ("one", "only A"),
+        ("two", "incomplete"),
+    ]
+    assert built.totals == {"a": (1, 1), "b": (0, 1)}
+    html = report.render(built)
+    assert "Inconclusive: 1 of 2 pairs is incomplete" in html
+    assert "not run" in html.split("Denominator audit")[1]
+
+
+def test_a_ledger_from_before_the_schedule_was_recorded_still_logs_and_reports(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory, store, out = tmp_path / "study", tmp_path / "mlflow", tmp_path / "out"
+    study(directory)
+
+    def lost(slot: Slot, run_id: str) -> Result:
+        return Result(INFRASTRUCTURE_FAILURE, None, None, None, None)
+
+    # A second task whose every try failed for the infrastructure.
+    two = [
+        Slot(task="two", variant="a", repetition=1),
+        Slot(task="two", variant="b", repetition=1),
+    ]
+    runner.run(directory, two, lost, mode="scripted")
+    # As a v0.1.0 ledger was: no schedule, and no re-grade field.
+    log = directory / "ledger.jsonl"
+    events = [json.loads(line) for line in log.read_text().splitlines()]
+    for event in events:
+        event.pop("tasks", None)
+        event.pop("regraded", None)
+    log.write_text("".join(json.dumps(event) + "\n" for event in events))
+
+    tracking.log(directory, store)
+    assert (
+        main(["report", str(directory), "--store", str(store), "--out", str(out)]) == 0
+    )
+    assert "Inconclusive: 1 of 2 pairs incomplete" in capsys.readouterr().out
+
+    built = report.build(out)
+    assert [(pair.task, pair.outcome) for pair in built.pairs] == [
+        ("one", "only A"),
+        ("two", "incomplete"),
+    ]
+    assert outcomes(directory) == {("one", 1): {"a": True, "b": False}, ("two", 1): {}}

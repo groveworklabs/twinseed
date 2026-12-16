@@ -234,6 +234,8 @@ def _row(run: "Run", artifacts: list[str]) -> dict[str, Any]:
         "difference": tags.get("twinseed.difference"),
         "difference_a": json_tag("twinseed.difference.a"),
         "difference_b": json_tag("twinseed.difference.b"),
+        "tasks": json_tag("twinseed.tasks"),
+        "repetitions": number("twinseed.repetitions"),
         "task": tags.get("twinseed.task"),
         "variant": tags.get("twinseed.variant"),
         "repetition": number("twinseed.repetition"),
@@ -244,6 +246,7 @@ def _row(run: "Run", artifacts: list[str]) -> dict[str, Any]:
         "supersedes": tags.get("twinseed.supersedes"),
         "rejected": tags.get("twinseed.rejected"),
         "failure": tags.get("twinseed.failure"),
+        "regraded": tags.get("twinseed.regraded"),
         "prompt_digest": tags.get("twinseed.prompt_digest"),
         "patch_digest": tags.get("twinseed.patch_digest"),
         "input_tokens": count("input_tokens"),
@@ -321,6 +324,8 @@ def _log_comparison(
         "twinseed.mode": comparison["mode"],
         "twinseed.split": comparison["split"],
         "twinseed.repetitions": str(comparison["repetitions"]),
+        # Null in a ledger from before the schedule was recorded.
+        "twinseed.tasks": json.dumps(comparison.get("tasks")),
         "twinseed.manifest_digest": comparison["manifest_digest"],
         "twinseed.difference": difference["field"],
         "twinseed.difference.a": json.dumps(difference["a"]),
@@ -369,6 +374,7 @@ def _log_attempt(
         "twinseed.verdict": attempt.verdict.outcome if attempt.verdict else None,
         "twinseed.rejected": attempt.rejected,
         "twinseed.failure": attempt.failure,
+        "twinseed.regraded": attempt.regraded,
     }
     # A count the ledger does not have is unavailable, so it is not logged.
     counts: dict[str, float | None] = {

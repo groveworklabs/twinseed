@@ -5,9 +5,12 @@ Before any attempt runs, the manifest and every pinned input are checked, and
 each task the study runs must be qualified on this machine's grader image.
 Each attempt's record is validated against the pinned attempt_record schema
 and checked against its variant. A record that fails either is rejected: its
-attempt is not graded and not scored.
+attempt is not graded and not scored. A driver Twinseed had to kill, which
+raises `subprocess.TimeoutExpired`, leaves no record: its attempt is an
+infrastructure failure, and its slot is tried once more.
 """
 
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -107,6 +110,7 @@ def run(
             ledger_path=log,
             clone=clone,
             image=image,
+            tasks=[task.id for task in chosen],
             task_root=task_root,
         )
 
@@ -116,7 +120,13 @@ def run(
     variants = {"a": manifest.a, "b": manifest.b}
 
     def attempt(slot: Slot, run_id: str) -> runner.Result:
-        record, patch = drive(slot, run_id)
+        try:
+            record, patch = drive(slot, run_id)
+        except subprocess.TimeoutExpired as killed:
+            return runner.Result(
+                runner.INFRASTRUCTURE_FAILURE, None, None, None, None,
+                failure=f"Twinseed killed the driver after {killed.timeout:g} seconds",
+            )  # fmt: skip
         try:
             reader.read(record, "attempt_record/v1")
         except jsonschema.ValidationError as error:
@@ -129,20 +139,22 @@ def run(
         rejected = check_record(
             record, slot=slot, variant=variants[slot.variant], mode=manifest.mode
         )
-        verdict = None
+        verdicts = []
         if rejected is None and record["stop_reason"] != runner.INFRASTRUCTURE_FAILURE:
             task = by_id[slot.task]
             # An attempt with no patch is graded as the base it left unchanged.
-            verdict = grader.grade(
+            verdicts = grader.grade(
                 patch or b"", start_patch=task.patch("start"), checks=task.checks,
                 required=task.required, clone=clone, image=image,
                 limits=qualification.LIMITS, timeout=qualification.TIMEOUT,
-            )[-1]  # fmt: skip
+            )  # fmt: skip
         started, ended = (
             datetime.fromisoformat(record[end]) for end in ("started_at", "ended_at")
         )
         return runner.Result(
-            record["stop_reason"], record, rejected, patch, verdict,
+            record["stop_reason"], record, rejected, patch,
+            verdicts[-1] if verdicts else None,
+            regraded=verdicts[0].reason if len(verdicts) > 1 else None,
             input_tokens=record.get("input_tokens"),
             output_tokens=record.get("output_tokens"),
             tool_calls=len(record["tool_events"]),
@@ -158,14 +170,19 @@ def run(
 
 
 def outcomes(directory: Path) -> dict[tuple[str, int], dict[str, bool]]:
-    """Each pair's scored attempts, by task and repetition: True for a pass."""
+    """Each scheduled pair's scored attempts, by task and repetition: True for
+    a pass. A pair without both is incomplete."""
     found: dict[tuple[str, int], dict[str, bool]] = {}
     for event in ledger.read(directory / "ledger.jsonl"):
+        if event["event"] == "comparison_started":
+            for task in event.get("tasks", []):
+                for repetition in range(1, event["repetitions"] + 1):
+                    found[task, repetition] = {}
         if event["event"] != "attempt_finished":
             continue
         done = runner.AttemptFinished.model_validate(event)
+        # A ledger from before the schedule was recorded has the pairs it ran.
+        pair = found.setdefault((done.slot.task, done.slot.repetition), {})
         if done.scored:
-            found.setdefault((done.slot.task, done.slot.repetition), {})[
-                done.slot.variant
-            ] = done.passed
+            pair[done.slot.variant] = done.passed
     return found

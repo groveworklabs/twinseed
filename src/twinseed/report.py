@@ -1,9 +1,11 @@
 """The report: one static HTML file built from Twinseed's export alone, and
 checked against an independent tally from the ledger before it is written.
 
-DuckDB reads the export's JSON Lines and builds the pairs. Jinja2 renders
-them as tables and inline SVG, with no script and nothing fetched, so the
-report opens with the network off.
+DuckDB reads the export's JSON Lines and builds every scheduled slot, the
+pairs and the denominator audit. A pair counts only when both its slots have a
+scored attempt; an incomplete pair is withheld from the totals and makes the
+result inconclusive. Jinja2 renders it all as tables and inline SVG, with no
+script and nothing fetched, so the report opens with the network off.
 """
 
 from dataclasses import dataclass
@@ -50,9 +52,25 @@ class Report:
     pairs: list[Pair]
     # Every attempt, scored or not, in task, repetition, variant and attempt order.
     attempts: list[dict[str, Any]]
-    # Per variant: how many scored attempts passed, and how many were scored.
+    # Every scheduled slot: its attempts, how many were scored, and its pass.
+    slots: list[dict[str, Any]]
+    # Per variant, over complete pairs only: how many passed, and how many pairs.
     totals: dict[str, tuple[int, int]]
     export_digest: str
+
+    @property
+    def incomplete(self) -> list[Pair]:
+        return [pair for pair in self.pairs if pair.outcome == "incomplete"]
+
+    @property
+    def voided(self) -> list[dict[str, Any]]:
+        """Every attempt that was not scored."""
+        return [attempt for attempt in self.attempts if not attempt["scored"]]
+
+    @property
+    def retries(self) -> list[dict[str, Any]]:
+        """Every retry of a slot, and every attempt whose patch was graded twice."""
+        return [a for a in self.attempts if a["supersedes"] or a["regraded"]]
 
 
 def build(export: Path) -> Report:
@@ -70,25 +88,54 @@ def build(export: Path) -> Report:
             "SELECT * FROM runs WHERE kind = 'attempt'"
             " ORDER BY task, repetition, variant, attempt",
         )
+        # A comparison logged before its schedule was recorded has only the
+        # slots it ran.
+        scheduled = sorted(
+            {(a["task"], a["repetition"], a["variant"]) for a in attempts}
+            if comparison["tasks"] is None
+            else {
+                (task, repetition, variant)
+                for task in comparison["tasks"]
+                for repetition in range(1, comparison["repetitions"] + 1)
+                for variant in "ab"
+            }
+        )
+        db.execute(
+            "CREATE TABLE schedule (task VARCHAR, repetition INTEGER, variant VARCHAR)"
+        )
+        if scheduled:
+            db.executemany("INSERT INTO schedule VALUES (?, ?, ?)", scheduled)
+        db.execute(
+            "CREATE TABLE slots AS"
+            " SELECT s.task, s.repetition, s.variant,"
+            " count(r.twinseed_run_id) AS attempts,"
+            " count(*) FILTER (WHERE r.scored) AS scored,"
+            " bool_or(r.pass) FILTER (WHERE r.scored) AS pass"
+            " FROM schedule s LEFT JOIN runs r ON r.kind = 'attempt'"
+            " AND r.task = s.task AND r.repetition = s.repetition"
+            " AND r.variant = s.variant"
+            " GROUP BY s.task, s.repetition, s.variant"
+        )
+        slots = _rows(db, "SELECT * FROM slots ORDER BY task, repetition, variant")
         pairs = [
             Pair(*row)
             for row in db.execute(
                 "SELECT task, repetition,"
-                " bool_or(pass) FILTER (WHERE variant = 'a'),"
-                " bool_or(pass) FILTER (WHERE variant = 'b')"
-                " FROM runs WHERE kind = 'attempt' AND scored"
-                " GROUP BY task, repetition ORDER BY task, repetition"
+                " any_value(pass) FILTER (WHERE variant = 'a'),"
+                " any_value(pass) FILTER (WHERE variant = 'b')"
+                " FROM slots GROUP BY task, repetition ORDER BY task, repetition"
             ).fetchall()
         ]
-        totals = {
-            variant: (passed, scored)
-            for variant, passed, scored in db.execute(
-                "SELECT variant, count(*) FILTER (WHERE pass), count(*)"
-                " FROM runs WHERE kind = 'attempt' AND scored GROUP BY variant"
-            ).fetchall()
-        }
+    complete = [pair for pair in pairs if pair.outcome != "incomplete"]
+    counted = {(pair.task, pair.repetition) for pair in complete}
+    for slot in slots:
+        slot["withheld"] = (slot["task"], slot["repetition"]) not in counted
+    totals = {
+        "a": (sum(pair.a is True for pair in complete), len(complete)),
+        "b": (sum(pair.b is True for pair in complete), len(complete)),
+    }
     digest = ledger.digest(path.read_bytes())
-    return Report(comparison, pairs, attempts, totals, digest)
+    return Report(comparison, pairs, attempts, slots, totals, digest)
 
 
 def tally(log: Path) -> dict[str, bool]:
@@ -132,13 +179,14 @@ def render(report: Report) -> str:
     by_task: dict[str, dict[str, Any]] = {}
     for task in tasks:
         pairs = [pair for pair in report.pairs if pair.task == task]
+        complete = [pair for pair in pairs if pair.outcome != "incomplete"]
         by_task[task] = {
             "pairs": pairs,
             "attempts": [a for a in report.attempts if a["task"] == task],
             "counts": {o: sum(p.outcome == o for p in pairs) for o in OUTCOMES},
             "rates": {
-                "a": _rate([pair.a for pair in pairs]),
-                "b": _rate([pair.b for pair in pairs]),
+                "a": _rate([pair.a for pair in complete]),
+                "b": _rate([pair.b for pair in complete]),
             },
         }
     groups = {
@@ -152,6 +200,11 @@ def render(report: Report) -> str:
         by_task=by_task,
         groups=groups,
         outcomes=OUTCOMES,
+        pairs=report.pairs,
+        incomplete=report.incomplete,
+        slots=report.slots,
+        voided=report.voided,
+        retries=report.retries,
         checked=sum(a["scored"] for a in report.attempts),
         export_digest=report.export_digest,
     )
