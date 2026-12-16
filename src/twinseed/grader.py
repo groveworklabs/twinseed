@@ -82,8 +82,10 @@ def build_image(clone: Path) -> GraderImage:
             tar.extractall(context, filter="data")
         archive.unlink()
         (context / "Dockerfile").write_text(DOCKERFILE)
+        # No provenance attestation: it records build times, so the same inputs
+        # would get a new image ID on every build and requalify every task.
         _docker(
-            "build", "--quiet", "--iidfile", str(context / "id"),
+            "build", "--quiet", "--provenance=false", "--iidfile", str(context / "id"),
             "--tag", f"twinseed-grader:{parcel_desk.TAG}", str(context), timeout=900,
         )  # fmt: skip
         image = (context / "id").read_text().strip()

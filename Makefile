@@ -4,7 +4,7 @@
 # GNU make 3.81 that macOS ships ignores.
 SHELL := bash
 
-.PHONY: setup lint format test build audit
+.PHONY: setup lint format test build audit qualify
 
 setup:
 	uv sync --locked
@@ -33,3 +33,10 @@ build:
 audit:
 	set -o pipefail; uv export --locked --all-groups --no-emit-project \
 	  | uv run pip-audit --require-hashes --disable-pip --progress-spinner off -r /dev/stdin
+
+# Qualifies every task under tasks/ through the grader, on this machine's
+# architecture. A record per task, pinned commit and grader image is kept in
+# .twinseed/qualification, so an unchanged task is not graded again.
+qualify:
+	uv run twinseed parcel-desk
+	uv run twinseed qualify

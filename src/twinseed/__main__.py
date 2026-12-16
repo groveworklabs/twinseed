@@ -2,8 +2,9 @@
 
 import argparse
 import sys
+from pathlib import Path
 
-from twinseed import parcel_desk
+from twinseed import grader, parcel_desk, qualification, tasks
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -19,6 +20,11 @@ def main(argv: list[str] | None = None) -> int:
         "parcel-desk",
         help="clone the pinned parcel-desk if needed, verify it and print its path",
     )
+    qualify = commands.add_parser(
+        "qualify",
+        help="qualify tasks through the grader; all under tasks/ by default",
+    )
+    qualify.add_argument("tasks", nargs="*", type=Path, metavar="task-directory")
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -26,12 +32,35 @@ def main(argv: list[str] | None = None) -> int:
 
     path = parcel_desk.clone_path()
     try:
-        parcel_desk.fetch(path)
-    except parcel_desk.PinError as error:
+        if args.command == "parcel-desk":
+            parcel_desk.fetch(path)
+            print(path)
+            return 0
+        found = sorted(toml.parent for toml in Path("tasks").glob("*/task.toml"))
+        return _qualify(args.tasks or found, path)
+    except (parcel_desk.PinError, OSError, ValueError) as error:
         print(f"twinseed: {error}", file=sys.stderr)
         return 1
-    print(path)
-    return 0
+
+
+def _qualify(directories: list[Path], clone: Path) -> int:
+    parcel_desk.verify(clone)
+    if not directories:
+        print("No tasks to qualify.")
+        return 0
+    image = grader.build_image(clone)
+    print(f"Grader image {image.id} ({image.architecture})")
+    unqualified = 0
+    for directory in directories:
+        record = qualification.qualify(tasks.load(directory), clone=clone, image=image)
+        if record.qualified:
+            print(f"{record.task}: qualified")
+        else:
+            unqualified += 1
+            step = record.steps[-1]
+            print(f"{record.task}: NOT qualified: {step.name} should {step.expected},")
+            print(f"  but was {step.outcome}: {step.reason} {step.cases}")
+    return 1 if unqualified else 0
 
 
 if __name__ == "__main__":
