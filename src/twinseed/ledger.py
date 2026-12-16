@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from datetime import UTC, datetime
+from io import BufferedReader
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -29,8 +30,11 @@ def utc(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def digest(data: bytes) -> str:
-    return f"sha256:{hashlib.sha256(data).hexdigest()}"
+def digest(data: bytes | BufferedReader) -> str:
+    """The `sha256:` digest of some bytes, or of an open file, read in chunks."""
+    if isinstance(data, bytes):
+        return f"sha256:{hashlib.sha256(data).hexdigest()}"
+    return f"sha256:{hashlib.file_digest(data, 'sha256').hexdigest()}"
 
 
 class Event(BaseModel):

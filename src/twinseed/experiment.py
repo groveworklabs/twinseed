@@ -38,7 +38,6 @@ field, which is a harness setting: every model budget and cap is the same for
 both. Drivers read their settings only from the resolved variants.
 """
 
-import hashlib
 import json
 import tomllib
 import uuid
@@ -256,9 +255,8 @@ def check_inputs(
                 raise ManifestError(
                     f"the Latticevine clone at {latticevine} does not hold {revision}"
                 ) from error
-        # Streamed, unlike ledger.digest: the model file is tens of gigabytes.
         with model_file.open("rb") as file:
-            found = "sha256:" + hashlib.file_digest(file, "sha256").hexdigest()
+            found = ledger.digest(file)
         if found != pinned.model_file:
             raise ManifestError(
                 f"the model file {model_file} is {found},"

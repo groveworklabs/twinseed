@@ -94,7 +94,7 @@ Manifest <code>{{ comparison.manifest_digest }}</code>.</p>
 {% endfor %}
 </table>
 <table>
-<tr><th>Slot</th><th>Attempt</th><th>Stop reason</th><th>Verdict</th><th>Scored</th><th>Tool calls</th><th>Tokens in/out</th><th>Evidence</th></tr>
+<tr><th>Slot</th><th>Attempt</th><th>Stop reason</th><th>Grader verdict</th><th>Scored</th><th>Tool calls</th><th>Tokens in/out</th><th>Evidence</th></tr>
 {% for attempt in found.attempts %}
 <tr><td>{{ attempt.variant | upper }}, repetition {{ attempt.repetition }}</td>
 <td class="number">{{ attempt.attempt }}{% if attempt.supersedes %} <span class="muted">(retry)</span>{% endif %}</td>
