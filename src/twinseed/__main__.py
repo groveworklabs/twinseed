@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from twinseed import (
+    archive,
     experiment,
     governance,
     grader,
@@ -80,6 +81,34 @@ def main(argv: list[str] | None = None) -> int:
     reported.add_argument(
         "--out", type=Path, help="where to write; <study-directory>/export by default"
     )
+    archived = commands.add_parser(
+        "archive",
+        help="write a reported study's sanitised ledger and export as one archive",
+    )
+    archived.add_argument("directory", type=Path, metavar="study-directory")
+    archived.add_argument(
+        "--store",
+        type=Path,
+        default=tracking.STORE,
+        help=f"the MLflow store's directory; {tracking.STORE} by default",
+    )
+    archived.add_argument(
+        "--protocol", type=Path, help="the protocol to publish with it, if any"
+    )
+    archived.add_argument(
+        "--out",
+        type=Path,
+        help="the archive's path; <study-directory>/<study>-archive.tar.gz by default",
+    )
+    rebuilt = commands.add_parser(
+        "rebuild",
+        help="rebuild an archive's report from its export, offline, checked"
+        " against its ledger",
+    )
+    rebuilt.add_argument("archive", type=Path)
+    rebuilt.add_argument(
+        "--out", type=Path, help="where to unpack it; ./<archive name> by default"
+    )
     cases = commands.add_parser(
         "cases",
         help="run the six governance cases against a local double and log them",
@@ -118,6 +147,17 @@ def main(argv: list[str] | None = None) -> int:
             return _cases(args.double, args.directory, args.store, path)
         if args.command == "report":
             return _report(args.directory, args.store, args.out, args.protocol)
+        if args.command == "archive":
+            written = archive.write(
+                args.directory, store=args.store, clone=path,
+                protocol=args.protocol, out=args.out,
+            )  # fmt: skip
+            print(f"The archive is {written}.")
+            return 0
+        if args.command == "rebuild":
+            stem = args.archive.name.removesuffix(".tar.gz")
+            _summarise(*archive.rebuild(args.archive, args.out or Path(stem)))
+            return 0
         if args.command == "run":
             return _run(args.manifest, args.directory, path)
         if args.command == "parcel-desk":
@@ -133,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         tracking.TrackingError,
         report.ReportError,
         protocol.ProtocolError,
+        archive.ArchiveError,
         OSError,
         ValueError,
     ) as error:
@@ -189,23 +230,23 @@ def _report(
     ]
     if len(opened) != 1:
         raise report.ReportError(f"{log} holds {len(opened)} comparisons, not one")
-    text = rules_path.read_bytes() if rules_path else None
-    rules = protocol.load(text) if text else None
     out = out or directory / "export"
     study, comparison = opened[0]["study"], opened[0]["run_id"]
     tracking.export(store, study, comparison, out)
-    settings = (
-        rules.bootstrap.model_dump(exclude={"zero_standard_error"}) if rules else {}
-    )
-    built = report.build(out, **settings)
-    # Nothing is written unless the report agrees with the ledger's own tally.
-    report.reconcile(built, report.tally(log))
-    decision = None
-    if rules and text:
-        decision = protocol.decide(built, rules, ledger.digest(text))
+    text = rules_path.read_bytes() if rules_path else None
+    built, decision, rules = protocol.analyse(out, log, text)
+    if decision and rules:
         summary = protocol.summary(decision, built, rules)
         tracking.log_verdict(store, study, comparison, summary)
-    (out / "report.html").write_text(report.render(built, decision), encoding="utf-8")
+    html = out / "report.html"
+    html.write_text(report.render(built, decision), encoding="utf-8")
+    _summarise(built, decision, html)
+    return 0
+
+
+def _summarise(
+    built: report.Report, decision: protocol.Decision | None, html: Path
+) -> None:
     for variant in ("a", "b"):
         passed, scored = built.totals[variant]
         print(f"{variant.upper()} passed {passed} of {scored}.")
@@ -214,8 +255,7 @@ def _report(
         print(f"Verdict: {decision.verdict}.")
         for reason in decision.reasons:
             print(f"  {reason[:1].upper()}{reason[1:]}.")
-    print(f"The report is {out / 'report.html'}.")
-    return 0
+    print(f"The report is {html}.")
 
 
 def _inconclusive(incomplete: int, pairs: int) -> None:

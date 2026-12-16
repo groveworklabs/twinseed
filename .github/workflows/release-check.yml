@@ -1,0 +1,59 @@
+name: Release check
+
+# Started by hand for a published release: download its archives, rebuild
+# each report from its export with the network off, and fail unless it agrees
+# with the independent tally from its ledger. It never runs the agent, the
+# grader or a tracking server.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release whose archives to rebuild, such as v0.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  UV_LOCKED: "1"
+
+jobs:
+  rebuild:
+    name: Rebuild the report offline
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          python-version: "3.12"
+      # Everything the rebuild needs is installed while the network is on.
+      - run: uv sync --locked
+      - name: Download the release's archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: >-
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY"
+          --pattern '*-archive.tar.gz' --dir archives
+      - name: Check that the rebuild's namespace has no network
+        run: |
+          if sudo unshare --net -- curl --silent --max-time 5 https://github.com >/dev/null; then
+            echo "The network is reachable inside the namespace."
+            exit 1
+          fi
+      - name: Rebuild each report with the network off
+        run: |
+          for archive in archives/*-archive.tar.gz; do
+            sudo unshare --net -- sudo -u "$(id -un)" \
+              .venv/bin/twinseed rebuild "$archive" --out "rebuilt/$(basename "$archive" .tar.gz)"
+          done
