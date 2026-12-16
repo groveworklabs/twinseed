@@ -3,6 +3,8 @@
     a study                  one experiment, named after it
     its comparison           one parent run
     each physical attempt    one child run of the comparison
+    a run of the governance  one parent run in the experiment governance-cases,
+      cases                  with one child run per case
 
 Every run carries Twinseed's own run ID in the tag `twinseed.run_id` and is
 found again by it. A run already finished is left as it is. A run a crash
@@ -33,6 +35,8 @@ if TYPE_CHECKING:
     from mlflow.entities import Run
 
 STORE = Path(".twinseed/mlflow")
+# The experiment that holds every run of the governance cases.
+CASES = "governance-cases"
 RUN_ID = "twinseed.run_id"
 PARENT = "mlflow.parentRunId"
 
@@ -62,14 +66,7 @@ def log(directory: Path, store: Path = STORE) -> int:
 
     client = _client(store)
     name = comparison["study"]
-    experiment = client.get_experiment_by_name(name)
-    experiment_id = (
-        experiment.experiment_id
-        if experiment is not None
-        else client.create_experiment(
-            name, artifact_location=(store / "artifacts").resolve().as_uri()
-        )
-    )
+    experiment_id = _experiment(client, name, store)
     runs = _runs(client, experiment_id)
     logged = 0
 
@@ -101,6 +98,76 @@ def log(directory: Path, store: Path = STORE) -> int:
     if parent is None or parent.info.status != "FINISHED":
         last = max([comparison["at"], *(attempt.at for attempt in attempts)])
         client.set_terminated(parent_id, "FINISHED", end_time=_millis(last))
+    return logged
+
+
+def log_cases(directory: Path, store: Path = STORE) -> int:
+    """Log one run of the governance cases, from the results in `directory`:
+    a parent run, with a child run per case. Return how many runs it logged."""
+    from mlflow.entities import Metric, RunTag
+
+    started = json.loads((directory / "run.json").read_text())
+    results = [
+        json.loads(line)
+        for line in (directory / "cases.jsonl").read_text().splitlines()
+    ]
+    client = _client(store)
+    experiment_id = _experiment(client, CASES, store)
+    runs = _runs(client, experiment_id)
+    at = _millis(started["at"])
+    logged = 0
+
+    parent = runs.get(started["run_id"])
+    unfinished = parent is None or parent.info.status != "FINISHED"
+    parent_id = _open(
+        client, experiment_id, parent, started["run_id"],
+        f"governance cases on the {started['double']} double", at, {},
+    )  # fmt: skip
+    if unfinished:
+        client.log_batch(
+            parent_id,
+            tags=[
+                RunTag("twinseed.kind", "governance_cases"),
+                RunTag("twinseed.double", started["double"]),
+            ],
+        )
+        logged += 1
+
+    for result in results:
+        found = runs.get(result["run_id"])
+        if found is not None and found.info.status == "FINISHED":
+            continue
+        child_id = _open(
+            client, experiment_id, found, result["run_id"], result["case"], at,
+            {PARENT: parent_id},
+        )  # fmt: skip
+        tags = {
+            "twinseed.kind": "governance_case",
+            "twinseed.case": result["case"],
+            "twinseed.double": result["double"],
+            "twinseed.verdict": "pass" if result["passed"] else "fail",
+            "twinseed.operation_ids": ",".join(result["operation_ids"]),
+            **{
+                f"twinseed.check.{check}": problem or "held"
+                for check, problem in result["checks"].items()
+            },
+        }
+        counts = {
+            "pass": float(result["passed"]),
+            "committed_previews": result["committed_previews"],
+            "claimed_previews": result["claimed_previews"],
+        }
+        client.log_batch(
+            child_id,
+            metrics=[Metric(key, float(value), at, 0) for key, value in counts.items()],
+            tags=[RunTag(key, value) for key, value in tags.items()],
+        )
+        client.log_artifacts(child_id, str(directory / result["case"]))
+        client.set_terminated(child_id, "FINISHED", end_time=at)
+        logged += 1
+
+    if unfinished:
+        client.set_terminated(parent_id, "FINISHED", end_time=at)
     return logged
 
 
@@ -186,6 +253,14 @@ def _row(run: "Run", artifacts: list[str]) -> dict[str, Any]:
         "pass": None if "pass" not in metrics else metrics["pass"] == 1.0,
         "artifacts": artifacts,
     }
+
+
+def _experiment(client: "MlflowClient", name: str, store: Path) -> str:
+    found = client.get_experiment_by_name(name)
+    if found is not None:
+        return str(found.experiment_id)
+    artifacts = (store / "artifacts").resolve().as_uri()
+    return str(client.create_experiment(name, artifact_location=artifacts))
 
 
 def _client(store: Path) -> "MlflowClient":

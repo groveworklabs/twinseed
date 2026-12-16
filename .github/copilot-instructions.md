@@ -18,4 +18,4 @@ Follow `AGENTS.md` at the repository root. It is the canonical guide for every c
   11. frozen means committed and pushed.
 - Branches: `<type>/<issue-number>-<short-kebab-summary>`. Pull request titles: Conventional Commits.
 - Each pull request addresses one sub-issue: `Closes #<number>` from the one that completes it, `Refs #<number>` from an earlier one.
-- Verification commands: `make lint` and `make test` (Docker running). CI also runs `make build` and `make audit`. CI also runs `make qualify` and `make scripted-suite`. `make governance-cases` arrives with its sub-issue.
+- Verification commands: `make lint` and `make test` (Docker running). CI also runs `make build` and `make audit`. CI also runs `make qualify`, `make scripted-suite` and `make governance-cases`.

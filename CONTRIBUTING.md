@@ -152,10 +152,11 @@ Twinseed is one uv project. CI runs the same Makefile targets, so a change that 
 | `make build` | `uv build`, which builds the sdist and the wheel |
 | `make audit` | `pip-audit` on every locked dependency |
 | `make qualify` | `twinseed qualify`: every task under `tasks/` through the grader; reuses a passing record for the same task files, pinned commit and grader image |
+| `make governance-cases` | the six governance cases on local doubles: all pass on the faithful double, and the duplicating double fails its lost-response case although the receipt check passes; `make test` runs them too |
 | `make scripted-suite` | the scripted study's twelve canned attempts through the whole evaluator, which must give exactly 3/6 for A and 4/6 for B in the ledger, MLflow and the report; `make test` runs it too |
 
 - CI runs `make test` on Python 3.12 and on 3.15, the newest Python for which every locked dependency publishes wheels.
-- `make governance-cases`, the six governance cases on local doubles, arrives with #14, and CI will run it.
+- `uv run twinseed cases [--double duplicating]` runs the six governance cases against a local double, prints each verdict and logs the run to MLflow. Its results go to `.twinseed/cases/<double>/`. It exits 1 when a case fails, as the lost-response case does on the duplicating double.
 - `uv run twinseed run studies/scripted/manifest.toml` runs the scripted study, or resumes it, and prints each pair's outcome. Its ledger, attempt records, patch bundles and grader reports go to `.twinseed/studies/scripted/`, which Git ignores.
 - `uv run twinseed log .twinseed/studies/scripted` logs that study's ledger to MLflow: a SQLite file and an artifact directory in `.twinseed/mlflow/`. It can run again at any time. It adds no duplicate runs, and it completes a run a crash left unfinished.
 - `uv run twinseed report .twinseed/studies/scripted` exports the logged study from MLflow and writes its report. It writes `export.jsonl`, each attempt's artifacts and `report.html` to the study's `export/` directory. The report is checked against an independent tally from the ledger, and is not written if they disagree.

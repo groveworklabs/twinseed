@@ -4,7 +4,7 @@
 # GNU make 3.81 that macOS ships ignores.
 SHELL := bash
 
-.PHONY: setup lint format test build audit qualify scripted-suite
+.PHONY: setup lint format test build audit qualify scripted-suite governance-cases
 
 setup:
 	uv sync --locked
@@ -47,3 +47,10 @@ qualify:
 scripted-suite:
 	uv run twinseed parcel-desk
 	uv run pytest tests/test_scripted_suite.py
+
+# The six governance cases on local doubles: all pass on the faithful double,
+# and the duplicating double fails its lost-response case although the receipt
+# check passes. `make test` runs them too.
+governance-cases:
+	uv run twinseed parcel-desk
+	uv run pytest tests/test_governance.py
