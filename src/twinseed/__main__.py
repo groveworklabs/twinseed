@@ -8,8 +8,10 @@ from pathlib import Path
 from twinseed import (
     experiment,
     grader,
+    ledger,
     parcel_desk,
     qualification,
+    report,
     study,
     tasks,
     tracking,
@@ -56,6 +58,21 @@ def main(argv: list[str] | None = None) -> int:
         default=tracking.STORE,
         help=f"the MLflow store's directory; {tracking.STORE} by default",
     )
+    reported = commands.add_parser(
+        "report",
+        help="export a logged study from MLflow and write its HTML report,"
+        " checked against the ledger",
+    )
+    reported.add_argument("directory", type=Path, metavar="study-directory")
+    reported.add_argument(
+        "--store",
+        type=Path,
+        default=tracking.STORE,
+        help=f"the MLflow store's directory; {tracking.STORE} by default",
+    )
+    reported.add_argument(
+        "--out", type=Path, help="where to write; <study-directory>/export by default"
+    )
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -71,6 +88,8 @@ def main(argv: list[str] | None = None) -> int:
             logged = tracking.log(args.directory, args.store)
             print(f"Logged {logged} runs to {args.store}.")
             return 0
+        if args.command == "report":
+            return _report(args.directory, args.store, args.out)
         if args.command == "run":
             return _run(args.manifest, args.directory, path)
         if args.command == "parcel-desk":
@@ -84,6 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         experiment.ManifestError,
         study.StudyError,
         tracking.TrackingError,
+        report.ReportError,
         OSError,
         ValueError,
     ) as error:
@@ -107,6 +127,28 @@ def _run(manifest_path: Path, directory: Path | None, clone: Path) -> int:
         scored = [passed[variant] for passed in found.values() if variant in passed]
         print(f"{variant.upper()} passed {sum(scored)} of {len(scored)}.")
     print(f"The ledger is {directory / 'ledger.jsonl'}.")
+    return 0
+
+
+def _report(directory: Path, store: Path, out: Path | None) -> int:
+    log = directory / "ledger.jsonl"
+    opened = [
+        event
+        for event in ledger.read(log, repair=False)
+        if event["event"] == "comparison_started"
+    ]
+    if len(opened) != 1:
+        raise report.ReportError(f"{log} holds {len(opened)} comparisons, not one")
+    out = out or directory / "export"
+    tracking.export(store, opened[0]["study"], opened[0]["run_id"], out)
+    built = report.build(out)
+    # Nothing is written unless the report agrees with the ledger's own tally.
+    report.reconcile(built, report.tally(log))
+    (out / "report.html").write_text(report.render(built), encoding="utf-8")
+    for variant in ("a", "b"):
+        passed, scored = built.totals.get(variant, (0, 0))
+        print(f"{variant.upper()} passed {passed} of {scored}.")
+    print(f"The report is {out / 'report.html'}.")
     return 0
 
 

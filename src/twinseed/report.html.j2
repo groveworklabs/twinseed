@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twinseed report: {{ comparison.study }}</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; color: #1d2327; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.6rem; } h2 { font-size: 1.25rem; margin-top: 2rem; } h3 { font-size: 1rem; }
+  table { border-collapse: collapse; margin: 0.5rem 0 1rem; }
+  th, td { border-bottom: 1px solid #d0d7de; padding: 0.3rem 0.75rem; text-align: left; vertical-align: top; }
+  th { background: #f3f5f7; }
+  td.number { text-align: right; font-variant-numeric: tabular-nums; }
+  code { font-size: 0.9em; }
+  .side { display: flex; gap: 1rem; flex-wrap: wrap; }
+  .side > div { flex: 1 1 18rem; border: 1px solid #d0d7de; border-radius: 6px; padding: 0 1rem; }
+  .win { border-left: 6px solid #1a7f37 !important; }
+  .regression { border-left: 6px solid #cf222e !important; }
+  .pass { color: #1a7f37; font-weight: 600; } .fail { color: #cf222e; font-weight: 600; }
+  .muted { color: #59636e; }
+  details { margin: 0.25rem 0; } summary { cursor: pointer; font-weight: 600; }
+  footer { margin-top: 2rem; color: #59636e; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<header>
+<h1>Twinseed report: {{ comparison.study }}</h1>
+<p>A {{ comparison.mode }} comparison. A and B differ only in <code>{{ comparison.difference }}</code>:
+A runs <code>{{ difference.a }}</code> and B runs <code>{{ difference.b }}</code>.
+Manifest <code>{{ comparison.manifest_digest }}</code>.</p>
+</header>
+
+<section>
+<h2>Pass rate</h2>
+<table>
+<tr><th>Variant</th><th>Setting</th><th>Passed</th><th>Scored attempts</th></tr>
+{% for variant in ["a", "b"] %}{% set passed, scored = totals.get(variant, (0, 0)) %}
+<tr><td>{{ variant | upper }}</td><td><code>{{ difference[variant] }}</code></td>
+<td class="number">{{ passed }}/{{ scored }}</td><td class="number">{{ scored }}</td></tr>
+{% endfor %}
+</table>
+<svg width="460" height="76" viewBox="0 0 460 76" role="img" aria-label="Pass rate of A and B">
+{% for variant in ["a", "b"] %}{% set passed, scored = totals.get(variant, (0, 0)) %}{% set y = loop.index0 * 36 %}
+<text x="0" y="{{ y + 22 }}" font-size="14">{{ variant | upper }}</text>
+<rect x="24" y="{{ y + 6 }}" width="300" height="24" fill="#eaeef2"/>
+<rect x="24" y="{{ y + 6 }}" width="{{ (300 * passed / scored) | round(1) if scored else 0 }}" height="24" fill="{{ '#0969da' if variant == 'a' else '#8250df' }}"/>
+<text x="334" y="{{ y + 22 }}" font-size="14">{{ passed }}/{{ scored }}</text>
+{% endfor %}
+</svg>
+</section>
+
+<section>
+<h2>Where B differs from A</h2>
+<div class="side">
+<div class="win"><h3>Wins: B passed where A failed</h3>
+{% if groups["only B"] %}<ul>{% for task in groups["only B"] %}<li>{{ task }}</li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
+</div>
+<div class="regression"><h3>Regressions: A passed where B failed</h3>
+{% if groups["only A"] %}<ul>{% for task in groups["only A"] %}<li>{{ task }}</li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
+</div>
+</div>
+<p>Both passed: {{ groups["both"] | join(", ") or "none" }}. Neither passed: {{ groups["neither"] | join(", ") or "none" }}.
+{% if groups["incomplete"] %}Incomplete, with a side not scored: {{ groups["incomplete"] | join(", ") }}.{% endif %}</p>
+</section>
+
+<section>
+<h2>Tasks</h2>
+<svg width="560" height="{{ 24 + 34 * (by_task | length) }}" viewBox="0 0 560 {{ 24 + 34 * (by_task | length) }}" role="img" aria-label="Pass rate per task for A and B">
+<text x="230" y="14" font-size="12">A</text><text x="400" y="14" font-size="12">B</text>
+{% for task, found in by_task.items() %}{% set y = 24 + loop.index0 * 34 %}
+<text x="0" y="{{ y + 17 }}" font-size="13">{{ task }}</text>
+{% for variant in ["a", "b"] %}{% set x = 230 if variant == "a" else 400 %}{% set rate = found.rates[variant] %}
+<rect x="{{ x }}" y="{{ y + 4 }}" width="150" height="18" fill="#eaeef2"/>
+{% if rate is not none %}<rect x="{{ x }}" y="{{ y + 4 }}" width="{{ (150 * rate) | round(1) }}" height="18" fill="{{ '#0969da' if variant == 'a' else '#8250df' }}"/>{% endif %}
+{% endfor %}{% endfor %}
+</svg>
+<table>
+<tr><th>Task</th><th>Pairs</th>{% for outcome in outcomes %}<th>{{ outcome[:1] | upper }}{{ outcome[1:] }}</th>{% endfor %}</tr>
+{% for task, found in by_task.items() %}
+<tr><td>{{ task }}</td><td class="number">{{ found.pairs | length }}</td>
+{% for outcome in outcomes %}<td class="number">{{ found.counts[outcome] }}</td>{% endfor %}</tr>
+{% endfor %}
+</table>
+
+{% for task, found in by_task.items() %}
+<details>
+<summary>{{ task }}</summary>
+<table>
+<tr><th>Repetition</th><th>A</th><th>B</th><th>Pair</th></tr>
+{% for pair in found.pairs %}
+<tr><td class="number">{{ pair.repetition }}</td>
+{% for passed in [pair.a, pair.b] %}<td>{% if passed is none %}<span class="muted">not scored</span>{% elif passed %}<span class="pass">pass</span>{% else %}<span class="fail">fail</span>{% endif %}</td>{% endfor %}
+<td>{{ pair.outcome }}</td></tr>
+{% endfor %}
+</table>
+<table>
+<tr><th>Slot</th><th>Attempt</th><th>Stop reason</th><th>Verdict</th><th>Scored</th><th>Tool calls</th><th>Tokens in/out</th><th>Evidence</th></tr>
+{% for attempt in found.attempts %}
+<tr><td>{{ attempt.variant | upper }}, repetition {{ attempt.repetition }}</td>
+<td class="number">{{ attempt.attempt }}{% if attempt.supersedes %} <span class="muted">(retry)</span>{% endif %}</td>
+<td>{{ attempt.stop_reason }}{% if attempt.failure %}<br><span class="muted">{{ attempt.failure }}</span>{% endif %}</td>
+<td>{% if attempt.verdict %}{{ attempt.verdict }}{% else %}<span class="muted">not graded</span>{% endif %}{% if attempt.rejected %}<br><span class="muted">rejected: {{ attempt.rejected }}</span>{% endif %}</td>
+<td>{{ "yes" if attempt.scored else "no" }}</td>
+<td class="number">{{ attempt.tool_calls if attempt.tool_calls is not none else "unavailable" }}</td>
+<td class="number">{{ attempt.input_tokens if attempt.input_tokens is not none else "unavailable" }} / {{ attempt.output_tokens if attempt.output_tokens is not none else "unavailable" }}</td>
+<td>{% for path in attempt.artifacts %}<a href="{{ path }}">{{ path.rsplit("/", 1)[-1] }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>
+{% endfor %}
+</table>
+</details>
+{% endfor %}
+</section>
+
+<footer>
+<p>Built from <code>export.jsonl</code> ({{ export_digest }}) alone, with no model, network or tracking server.
+Before it was written, all {{ checked }} scored attempts were checked against an independent tally from the ledger, and they agree.</p>
+</footer>
+</body>
+</html>

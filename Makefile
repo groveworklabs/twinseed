@@ -42,7 +42,8 @@ qualify:
 	uv run twinseed qualify
 
 # The scripted study's twelve canned attempts through the whole evaluator,
-# which must give exactly 3/6 for A and 4/6 for B. `make test` runs it too.
+# which must give exactly 3/6 for A and 4/6 for B in the ledger, in MLflow and
+# in the report. `make test` runs it too.
 scripted-suite:
 	uv run twinseed parcel-desk
 	uv run pytest tests/test_scripted_suite.py

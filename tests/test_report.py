@@ -1,0 +1,127 @@
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mlflow import MlflowClient
+from test_tracking import study
+
+from twinseed import ledger, report, tracking
+from twinseed.__main__ import main
+from twinseed.report import ReportError
+
+
+def logged(tmp_path: Path) -> tuple[Path, Path, dict[str, Any]]:
+    """A logged one-task study in which only A passes: its directory, its
+    MLflow store and its comparison event."""
+    directory, store = tmp_path / "study", tmp_path / "mlflow"
+    study(directory)
+    tracking.log(directory, store)
+    [comparison] = [
+        event
+        for event in ledger.read(directory / "ledger.jsonl")
+        if event["event"] == "comparison_started"
+    ]
+    return directory, store, comparison
+
+
+def exported(tmp_path: Path) -> tuple[Path, Path]:
+    directory, store, comparison = logged(tmp_path)
+    out = tmp_path / "export"
+    tracking.export(store, comparison["study"], comparison["run_id"], out)
+    return directory, out
+
+
+def test_the_export_keeps_twinseeds_and_mlflows_run_ids(tmp_path: Path) -> None:
+    directory, out = exported(tmp_path)
+
+    rows = [
+        json.loads(line) for line in (out / "export.jsonl").read_text().splitlines()
+    ]
+    finished = [
+        event
+        for event in ledger.read(directory / "ledger.jsonl")
+        if event["event"] == "attempt_finished"
+    ]
+    assert [row["kind"] for row in rows] == [
+        "comparison",
+        "attempt",
+        "attempt",
+        "attempt",
+    ]
+    assert sorted(row["twinseed_run_id"] for row in rows[1:]) == sorted(
+        event["run_id"] for event in finished
+    )
+    client = MlflowClient(tracking_uri=f"sqlite:///{tmp_path / 'mlflow' / 'mlflow.db'}")
+    for row in rows:
+        run = client.get_run(row["mlflow_run_id"])
+        assert run.data.tags[tracking.RUN_ID] == row["twinseed_run_id"]
+        for path in row["artifacts"]:
+            assert (out / path).is_file()
+    assert rows[0]["difference_b"] == "focused-assertion/v1"
+
+
+def test_the_report_agrees_with_the_ledger_and_opens_offline(tmp_path: Path) -> None:
+    directory, out = exported(tmp_path)
+
+    built = report.build(out)
+    report.reconcile(built, report.tally(directory / "ledger.jsonl"))
+    html = report.render(built)
+
+    assert built.totals == {"a": (1, 1), "b": (0, 1)}
+    assert [pair.outcome for pair in built.pairs] == ["only A"]
+    assert "<svg" in html and "<table>" in html
+    # Nothing to fetch and nothing to run: it opens with the network off.
+    assert not re.search(r"<script|https?://|//[a-z]|@import|url\(|src=", html)
+    regressions = html.split("Regressions: A passed where B failed")[1]
+    assert "<li>one</li>" in regressions.split("</div>")[0]
+    for row in built.attempts:
+        for path in row["artifacts"]:
+            assert f'href="{path}"' in html
+
+
+@pytest.mark.parametrize("change", ["flip a pass", "drop an attempt"])
+def test_an_export_that_disagrees_with_the_ledger_fails_the_check(
+    tmp_path: Path, change: str
+) -> None:
+    directory, out = exported(tmp_path)
+    path = out / "export.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    [scored] = [row for row in rows if row["pass"] is True]
+    if change == "flip a pass":
+        scored["pass"] = False
+    else:
+        rows.remove(scored)
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    with pytest.raises(ReportError, match=scored["twinseed_run_id"]):
+        report.reconcile(report.build(out), report.tally(directory / "ledger.jsonl"))
+
+
+def test_the_command_writes_no_report_that_disagrees_with_the_ledger(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory, store, _ = logged(tmp_path)
+    out = tmp_path / "out"
+
+    assert (
+        main(["report", str(directory), "--store", str(store), "--out", str(out)]) == 0
+    )
+    assert "A passed 1 of 1." in capsys.readouterr().out
+    (out / "report.html").unlink()
+
+    # MLflow, a copy of the ledger, now says A's scored attempt failed.
+    client = MlflowClient(tracking_uri=f"sqlite:///{store / 'mlflow.db'}")
+    [passed] = [
+        run
+        for run in client.search_runs([client.search_experiments()[0].experiment_id])
+        if run.data.metrics.get("pass") == 1.0
+    ]
+    client.log_metric(passed.info.run_id, "pass", 0.0, step=1)
+
+    assert (
+        main(["report", str(directory), "--store", str(store), "--out", str(out)]) == 1
+    )
+    assert "disagrees with the ledger" in capsys.readouterr().err
+    assert not (out / "report.html").exists()
