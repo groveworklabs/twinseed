@@ -157,6 +157,7 @@ Twinseed is one uv project. CI runs the same Makefile targets, so a change that 
 - CI runs `make test` on Python 3.12 and on 3.15, the newest Python for which every locked dependency publishes wheels.
 - `make governance-cases`, the six governance cases on local doubles, arrives with #14, and CI will run it. #13 adds the report's totals to `make scripted-suite`.
 - `uv run twinseed run studies/scripted/manifest.toml` runs the scripted study, or resumes it, and prints each pair's outcome. Its ledger, attempt records, patch bundles and grader reports go to `.twinseed/studies/scripted/`, which Git ignores.
+- `uv run twinseed log .twinseed/studies/scripted` logs that study's ledger to MLflow: a SQLite file and an artifact directory in `.twinseed/mlflow/`. It can run again at any time. It adds no duplicate runs, and it completes a run a crash left unfinished.
 - `twinseed parcel-desk` clones the pinned tag into `.parcel-desk` (or `TWINSEED_PARCEL_DESK_CLONE`) if it is missing, and fails unless the clone is a clean checkout of the pinned commit. The tag and commit are recorded together in `src/twinseed/parcel_desk.py`.
 - A task lives in `tasks/<id>/`, laid out as `src/twinseed/tasks.py` describes. After changing a task, run `uv run twinseed manifest` to rewrite `tasks/manifest.json`, then `make qualify`.
 - `uv.lock` changes only through uv. After editing `pyproject.toml`, run `uv lock`; `make lint` fails while the two disagree.

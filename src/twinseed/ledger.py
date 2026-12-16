@@ -40,19 +40,19 @@ def append(ledger: Path, event: Event) -> None:
         sync_directory(ledger.parent)
 
 
-def read(ledger: Path) -> list[dict[str, Any]]:
+def read(ledger: Path, *, repair: bool = True) -> list[dict[str, Any]]:
     """Every whole event in the ledger, in order.
 
     A crash part-way through `append` can leave a half-written last line,
-    with no line end. It was never an event, so it is cut off here, and the
-    next event starts on a line of its own. Any other line that is not an
-    event is an error.
+    with no line end. It was never an event, so it is skipped, and with
+    `repair` it is also cut off, so the next event starts on a line of its
+    own. Any other line that is not an event is an error.
     """
     if not ledger.exists():
         return []
     data = ledger.read_bytes()
     whole = data[: data.rfind(b"\n") + 1]
-    if len(whole) < len(data):
+    if repair and len(whole) < len(data):
         with ledger.open("r+b") as log:
             log.truncate(len(whole))
             os.fsync(log.fileno())
