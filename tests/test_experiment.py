@@ -24,6 +24,8 @@ def manifest(*, mode: str = "scripted", difference: str = "failed_check_setting"
 study = "pilot"
 mode = "{mode}"
 difference = "{difference}"
+split = "development"
+repetitions = 1
 
 [inputs]
 parcel_desk_commit = "{parcel_desk.COMMIT}"

@@ -1,0 +1,36 @@
+# The scripted study: twelve canned attempts on the six development tasks, run
+# through the whole evaluator with no agent and no model. The attempts are in
+# attempts.toml beside this file. `make scripted-suite` runs it.
+study = "scripted"
+mode = "scripted"
+difference = "failed_check_setting"
+split = "development"
+repetitions = 1
+
+# Each pinned input, by digest. Changing a task, the grader image or the pinned
+# parcel-desk changes these, in a pull request of its own.
+[inputs]
+parcel_desk_commit = "135e4a7249c28c22dc069b33a24c7c17b25306c6"
+task_manifest = "sha256:ab0a213ef8f5ba368da9a918223ec17cc759c9503a1bb5df0f92c87714c83215"
+grader_image = { arm64 = "sha256:e96cd1e7310bff22415404e447c6df2acacab7c4ff2d598a52b25a4f469c153c", amd64 = "sha256:4dab5ded08a5909006bf8471509c470e3960d3c83a881eb1696fbbe90853d512" }
+
+# No harness or model runs, so neither is named. The budgets are the live
+# study's, recorded as a live comparison would record them.
+[config]
+failed_check_setting = "head-of-log/v1"
+context_window = 32768
+max_output_tokens = 4096
+tool_call_cap = 20
+time_cap_seconds = 600
+
+[config.sampling]
+temperature = 0.7
+top_p = 0.8
+top_k = 20
+min_p = 0.0
+repeat_penalty = 1.05
+
+[variants.a]
+
+[variants.b]
+failed_check_setting = "focused-assertion/v1"

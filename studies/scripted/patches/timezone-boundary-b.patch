@@ -1,0 +1,38 @@
+diff --git a/src/parcel_desk/orders.py b/src/parcel_desk/orders.py
+index e33c3c7..c1f6cd9 100644
+--- a/src/parcel_desk/orders.py
++++ b/src/parcel_desk/orders.py
+@@ -6,10 +6,10 @@ reached, such as an unready order's ``ready_at``, is ``None`` in both forms.
+ """
+ 
+ import sqlite3
+-from datetime import UTC, date, datetime
++from datetime import UTC, date, datetime, time, timedelta
+ 
+ from parcel_desk import ParcelDeskError
+-from parcel_desk.zones import local_time, utc_text
++from parcel_desk.zones import load_zone, local_time, utc_text
+ 
+ Order = dict[str, str | None]
+ 
+@@ -50,10 +50,18 @@ def orders_ready_on(
+ ) -> list[Order]:
+     """A location's orders that became ready on ``day``, a calendar day on the
+     location's own clock, in the order ``list_orders`` gives them."""
++    orders = list_orders(connection, location_id)
++    (zone_name,) = connection.execute(
++        "SELECT time_zone FROM locations WHERE location_id = ?", (location_id,)
++    ).fetchone()
++    zone = load_zone(zone_name)
++    # The day runs from one local midnight to the next, in UTC.
++    start = utc_text(datetime.combine(day, time(), tzinfo=zone))
++    end = utc_text(datetime.combine(day + timedelta(days=1), time(), tzinfo=zone))
+     return [
+         order
+-        for order in list_orders(connection, location_id)
+-        if order["ready_at"] is not None and order["ready_at"][:10] == day.isoformat()
++        for order in orders
++        if order["ready_at"] is not None and start <= order["ready_at"] < end
+     ]
+ 
+ 

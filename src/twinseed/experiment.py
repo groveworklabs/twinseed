@@ -4,6 +4,8 @@ B, that differ in exactly one declared field, and every pinned input it uses.
     study = "scripted-demo"
     mode = "scripted"                        # scripted, recorded or live
     difference = "failed_check_setting"      # the one field A and B differ in
+    split = "development"                    # the tasks it runs
+    repetitions = 1                          # pairs per task
 
     [inputs]                                 # each pinned input, by digest
     parcel_desk_commit = "135e4a7…"
@@ -13,7 +15,7 @@ B, that differ in exactly one declared field, and every pinned input it uses.
 
     [config]                                 # every setting, shared by A and B
     latticevine_revision = "…"               # live only
-    failed_check_setting = "full-output/v1"
+    failed_check_setting = "head-of-log/v1"
     model = "…"                              # live only
     context_window = 32768
     max_output_tokens = 4096
@@ -102,6 +104,8 @@ class Manifest(_Strict):
     study: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     mode: Mode
     difference: Declared
+    split: Literal["development", "held-out"]
+    repetitions: int = Field(ge=1)
     inputs: Inputs
     a: Variant
     b: Variant
@@ -170,6 +174,8 @@ class ComparisonStarted(ledger.Event):
     event: Literal["comparison_started"] = "comparison_started"
     study: str
     mode: Mode
+    split: Literal["development", "held-out"]
+    repetitions: int
     manifest_digest: str = Field(pattern=DIGEST)
     difference: Difference
     variants: dict[Literal["a", "b"], Variant]
@@ -291,6 +297,8 @@ def start(
     event = ComparisonStarted(
         study=manifest.study,
         mode=manifest.mode,
+        split=manifest.split,
+        repetitions=manifest.repetitions,
         manifest_digest=_digest(text),
         difference=Difference(
             field=field, a=getattr(manifest.a, field), b=getattr(manifest.b, field)

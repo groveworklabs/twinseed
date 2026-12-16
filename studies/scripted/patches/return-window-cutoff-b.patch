@@ -1,0 +1,27 @@
+diff --git a/src/parcel_desk/returns.py b/src/parcel_desk/returns.py
+index dbf8baa..415889b 100644
+--- a/src/parcel_desk/returns.py
++++ b/src/parcel_desk/returns.py
+@@ -6,7 +6,7 @@ once; ``part`` says what came back, and ``None`` means the whole order.
+ """
+ 
+ import sqlite3
+-from datetime import UTC, date, datetime, time, timedelta
++from datetime import UTC, datetime, time, timedelta
+ 
+ from parcel_desk import ParcelDeskError
+ from parcel_desk.orders import Order, get_order, list_orders
+@@ -39,10 +39,11 @@ def returnable_orders(
+             continue
+         if order["order_id"] in returned:
+             continue
+-        last_day = date.fromisoformat(collected_at[:10]) + timedelta(
++        zone = str(order["time_zone"])
++        last_day = local_time(collected_at, zone).date() + timedelta(
+             days=RETURN_WINDOW_DAYS
+         )
+-        if moment[:10] <= last_day.isoformat():
++        if local_time(moment, zone).date() <= last_day:
+             found.append(order)
+     return found
+ 

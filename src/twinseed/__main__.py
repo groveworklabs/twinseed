@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from twinseed import grader, parcel_desk, qualification, tasks
+from twinseed import experiment, grader, parcel_desk, qualification, study, tasks
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -29,6 +29,15 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser(
         "manifest", help=f"write the hashed task manifest, {tasks.MANIFEST}"
     )
+    run = commands.add_parser(
+        "run", help="run a study from its experiment manifest, or resume it"
+    )
+    run.add_argument("manifest", type=Path, metavar="experiment-manifest")
+    run.add_argument(
+        "--directory",
+        type=Path,
+        help=f"the study's directory; {study.STUDIES}/<study> by default",
+    )
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -40,15 +49,46 @@ def main(argv: list[str] | None = None) -> int:
             text = json.dumps(tasks.manifest(), indent=2, sort_keys=True) + "\n"
             tasks.MANIFEST.write_text(text, encoding="utf-8")
             return 0
+        if args.command == "run":
+            return _run(args.manifest, args.directory, path)
         if args.command == "parcel-desk":
             parcel_desk.fetch(path)
             print(path)
             return 0
         found = sorted(toml.parent for toml in Path("tasks").glob("*/task.toml"))
         return _qualify(args.tasks or found, path)
-    except (parcel_desk.PinError, OSError, ValueError) as error:
+    except (
+        parcel_desk.PinError,
+        experiment.ManifestError,
+        study.StudyError,
+        OSError,
+        ValueError,
+    ) as error:
         print(f"twinseed: {error}", file=sys.stderr)
         return 1
+
+
+def _run(manifest_path: Path, directory: Path | None, clone: Path) -> int:
+    manifest = experiment.load(manifest_path.read_bytes())
+    directory = directory or study.STUDIES / manifest.study
+    image = grader.build_image(clone)
+    print(f"Grader image {image.id} ({image.architecture})")
+    study.run(manifest_path, directory, clone=clone, image=image)
+
+    found = study.outcomes(directory)
+    print(f"{'task':<24} {'rep':>3}  A     B")
+    for (task, repetition), passed in sorted(found.items()):
+        a, b = (_verdict(passed.get(variant)) for variant in ("a", "b"))
+        print(f"{task:<24} {repetition:>3}  {a:<5} {b}")
+    for variant in ("a", "b"):
+        scored = [passed[variant] for passed in found.values() if variant in passed]
+        print(f"{variant.upper()} passed {sum(scored)} of {len(scored)}.")
+    print(f"The ledger is {directory / 'ledger.jsonl'}.")
+    return 0
+
+
+def _verdict(passed: bool | None) -> str:
+    return {True: "pass", False: "fail", None: "none"}[passed]
 
 
 def _qualify(directories: list[Path], clone: Path) -> int:
