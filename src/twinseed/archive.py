@@ -26,12 +26,14 @@ from pathlib import Path
 from typing import Any
 
 from twinseed import ledger, messages, protocol, report, tracking
+from twinseed.protocol import analyse
 
 # shortcut: the common token shapes only; add a shape when a new kind of
 # credential can reach a study.
+# Each shape must start a word, so `task-pickup-…` is not an `sk-` key.
 CREDENTIAL = re.compile(
-    r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[\w-]{20,}"
-    r"|AKIA[0-9A-Z]{16}|xox[abposr]-[\w-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[\w-]{20,}"
+    r"|AKIA[0-9A-Z]{16}|xox[abposr]-[\w-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
 )
 REASONING = {"reasoning", "reasoning_content", "thinking"}
 
@@ -51,7 +53,8 @@ def write(
     """Write the archive of the study in `directory`, logged to `store`, as
     `<study>-archive.tar.gz` beside its ledger unless `out` says otherwise.
     Nothing is written unless the export agrees with the ledger's tally and
-    the check finds nothing."""
+    the check finds nothing in the files as they will be published, and the
+    report rebuilt from them agrees with their ledger."""
     log = directory / "ledger.jsonl"
     opened = [
         e for e in ledger.read(log, repair=False) if e["event"] == "comparison_started"
@@ -64,7 +67,6 @@ def write(
         root = Path(scratch) / study
         export = root / "export"
         tracking.export(store, study, comparison, export)
-        report.reconcile(report.build(export), report.tally(log))
         for path in export.glob("artifacts/*/attempt_record.json"):
             record = reader.trim(json.loads(path.read_text()), "attempt_record/v1")
             path.write_text(json.dumps(record, indent=2))
@@ -75,13 +77,20 @@ def write(
         if protocol is not None:
             shutil.copy(protocol, root / "protocol.toml")
         home = str(Path.home()).encode()
-        for path in _files(root):
-            path.write_bytes(path.read_bytes().replace(home, b"~"))
+        if len(home) > 1:  # a home of / would turn every path into ~
+            for path in _files(root):
+                path.write_bytes(path.read_bytes().replace(home, b"~"))
         if problems := check(root):
             raise ArchiveError("the archive would publish " + "; ".join(problems))
+        staged = root / "protocol.toml"
+        analyse(
+            export,
+            root / "ledger.jsonl",
+            staged.read_bytes() if staged.exists() else None,
+        )
         out = out or directory / f"{study}-archive.tar.gz"
         with tarfile.open(out, "w:gz") as tar:
-            tar.add(root, arcname=study)
+            tar.add(root, arcname=study, filter=_anonymous)
     return out
 
 
@@ -112,6 +121,8 @@ def rebuild(
     """Rebuild the report from the archive at `path`, unpacked into `out`, with
     the archived protocol's rule if there is one, and check it against the
     archived ledger's tally. Returns the report, the verdict and the HTML."""
+    if out.exists() and any(out.iterdir()):
+        raise ArchiveError(f"{out} is not empty: rebuild into a new directory")
     with tarfile.open(path) as tar:
         tops = {member.name.split("/")[0] for member in tar.getmembers()}
         if len(tops) != 1:
@@ -127,6 +138,13 @@ def rebuild(
     html = root / "export" / "report.html"
     html.write_text(report.render(built, decision), encoding="utf-8")
     return built, decision, html
+
+
+def _anonymous(member: tarfile.TarInfo) -> tarfile.TarInfo:
+    """A member that names no account: tar would record the writer's."""
+    member.uid = member.gid = 0
+    member.uname = member.gname = ""
+    return member
 
 
 def _files(root: Path) -> Iterator[Path]:
