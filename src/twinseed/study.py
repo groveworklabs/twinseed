@@ -8,8 +8,13 @@ and checked against its variant. A record that fails either is rejected: its
 attempt is not graded and not scored. A driver Twinseed had to kill, which
 raises `subprocess.TimeoutExpired`, leaves no record: its attempt is an
 infrastructure failure, and its slot is tried once more.
+
+Only one run of a study goes at a time. Each holds an exclusive lock on
+`run.lock` in the study's directory, which the operating system releases when
+the run ends, however it ends. A second run stops before it reads the ledger.
 """
 
+import fcntl
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -76,6 +81,25 @@ def run(
     task_root: Path = tasks.MANIFEST.parent,
 ) -> None:
     """Run the study, or resume it from the ledger in `directory`."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "run.lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise StudyError(
+                f"the study in {directory} is already running: wait for that run"
+            ) from error
+        _run(manifest_path, directory, clone=clone, image=image, task_root=task_root)
+
+
+def _run(
+    manifest_path: Path,
+    directory: Path,
+    *,
+    clone: Path,
+    image: GraderImage,
+    task_root: Path,
+) -> None:
     text = manifest_path.read_bytes()
     manifest = experiment.load(text)
     if manifest.mode != "scripted":
@@ -104,7 +128,6 @@ def run(
             raise StudyError(f"task {task.id} is not qualified: run `twinseed qualify`")
 
     if not opened:
-        directory.mkdir(parents=True, exist_ok=True)
         experiment.start(
             manifest_path,
             ledger_path=log,
