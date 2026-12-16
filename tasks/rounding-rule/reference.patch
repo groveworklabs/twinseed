@@ -1,0 +1,11 @@
+diff --git a/src/parcel_desk/money.py b/src/parcel_desk/money.py
+index afd5497..7366e4c 100644
+--- a/src/parcel_desk/money.py
++++ b/src/parcel_desk/money.py
+@@ -7,4 +7,5 @@ def vat_included(gross: int, percent: int) -> int:
+ 
+     The result is in whole minor units, to the nearest unit; a half rounds up.
+     """
+-    return round(gross * percent / (100 + percent))
++    # floor(x + 1/2) for x = gross * percent / (100 + percent), exactly, in integers.
++    return (2 * gross * percent + 100 + percent) // (2 * (100 + percent))

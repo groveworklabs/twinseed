@@ -1,0 +1,23 @@
+id = "missing-receipt-field"
+split = "development"
+version = 1
+# The public test the start patch adds; checks/ holds its authoritative copy.
+public = ["tests/test_return_receipt.py"]
+# Every check, public and evaluator-only, as `<module>::<test>`.
+required = [
+    "test_return_receipt::test_a_part_return_receipt_names_the_part",
+    "test_return_receipt_fields::test_a_whole_order_return_says_so",
+    "test_return_receipt_fields::test_the_part_is_shown_as_recorded",
+    "test_return_receipt_fields::test_an_order_not_returned_has_no_return_receipt",
+    "test_return_receipt_fields::test_the_collection_receipt_is_unchanged",
+]
+# The cases the base must fail, each with a test failure.
+intended = [
+    "test_return_receipt::test_a_part_return_receipt_names_the_part",
+    "test_return_receipt_fields::test_a_whole_order_return_says_so",
+    "test_return_receipt_fields::test_the_part_is_shown_as_recorded",
+]
+
+[plan]
+step = "show-the-returned-part-on-the-receipt"
+command = "python -m pytest tests/test_return_receipt.py"

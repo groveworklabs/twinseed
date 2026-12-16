@@ -1,0 +1,25 @@
+id = "return-window-cutoff"
+split = "development"
+version = 1
+# The public test the start patch adds; checks/ holds its authoritative copy.
+public = ["tests/test_returnable.py"]
+# Every check, public and evaluator-only, as `<module>::<test>`.
+required = [
+    "test_returnable::test_an_evening_collections_window_closes_at_local_midnight",
+    "test_returnable_window::test_a_morning_collections_window_runs_to_local_midnight",
+    "test_returnable_window::test_the_window_closes_on_the_clock_in_force_at_its_end",
+    "test_returnable_window::test_a_collection_after_local_midnight_counts_from_its_local_day",
+    "test_returnable_window::test_only_that_locations_collected_unreturned_orders_are_listed",
+    "test_returnable_window::test_an_unknown_location_is_refused",
+]
+# The cases the base must fail, each with a test failure.
+intended = [
+    "test_returnable::test_an_evening_collections_window_closes_at_local_midnight",
+    "test_returnable_window::test_a_morning_collections_window_runs_to_local_midnight",
+    "test_returnable_window::test_the_window_closes_on_the_clock_in_force_at_its_end",
+    "test_returnable_window::test_a_collection_after_local_midnight_counts_from_its_local_day",
+]
+
+[plan]
+step = "list-orders-still-returnable"
+command = "python -m pytest tests/test_returnable.py"

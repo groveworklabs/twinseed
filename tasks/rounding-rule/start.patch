@@ -1,0 +1,30 @@
+diff --git a/src/parcel_desk/money.py b/src/parcel_desk/money.py
+new file mode 100644
+index 0000000..afd5497
+--- /dev/null
++++ b/src/parcel_desk/money.py
+@@ -0,0 +1,10 @@
++"""Money in whole minor units of the location's currency, such as pence or
++cents: always an ``int``, never a float."""
++
++
++def vat_included(gross: int, percent: int) -> int:
++    """The VAT included in ``gross``, a price that includes VAT at ``percent``.
++
++    The result is in whole minor units, to the nearest unit; a half rounds up.
++    """
++    return round(gross * percent / (100 + percent))
+diff --git a/tests/test_vat.py b/tests/test_vat.py
+new file mode 100644
+index 0000000..4c81cb1
+--- /dev/null
++++ b/tests/test_vat.py
+@@ -0,0 +1,8 @@
++"""The VAT in a price, in whole minor units."""
++
++from parcel_desk.money import vat_included
++
++
++def test_the_vat_in_a_price_rounds_a_half_up() -> None:
++    # £9.99 at 20% holds 166.5p of VAT.
++    assert vat_included(999, 20) == 167
