@@ -5,6 +5,7 @@ disk before `append` returns. A line is never edited or deleted. MLflow, the
 export and the report are built from the ledger, never the other way round.
 """
 
+import hashlib
 import json
 import os
 from datetime import UTC, datetime
@@ -20,7 +21,16 @@ UTC_TIME = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
 
 
 def now() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc(datetime.now(UTC))
+
+
+def utc(moment: datetime) -> str:
+    """A time as the ledger and every record write it: UTC, to the second."""
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def digest(data: bytes) -> str:
+    return f"sha256:{hashlib.sha256(data).hexdigest()}"
 
 
 class Event(BaseModel):

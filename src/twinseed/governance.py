@@ -28,7 +28,6 @@ Case results go to a directory, from which `tracking.log_cases` logs them:
     <case>/preview_listing.json
 """
 
-import hashlib
 import json
 import uuid
 from collections import Counter
@@ -148,7 +147,7 @@ class Stand:
     def check(self, patch: bytes, *, interrupted: bool = False) -> None:
         self._event(EVIDENCE)
         if not interrupted:
-            self.evidence[_digest(patch)] = _digest(b"checked " + patch)
+            self.evidence[ledger.digest(patch)] = ledger.digest(b"checked " + patch)
 
     def publish(
         self,
@@ -160,7 +159,7 @@ class Stand:
         response_lost: bool = False,
     ) -> None:
         self._event(GOVERNED, operation)
-        digest = _digest(patch)
+        digest = ledger.digest(patch)
         approved = self.decided.get(operation)
         if rejected or digest not in self.evidence:
             decision = "deny"
@@ -199,8 +198,8 @@ class Stand:
             "run_id": self.run_id,
             "task_id": f"governance-{case}",
             "stop_reason": "finished",
-            "started_at": _utc(self.clock - timedelta(seconds=len(self.events))),
-            "ended_at": _utc(self.clock),
+            "started_at": ledger.utc(self.clock - timedelta(seconds=len(self.events))),
+            "ended_at": ledger.utc(self.clock),
             "tool_events": self.events,
         }
         listing = {"message": "preview_listing/v1", "previews": self.previews}
@@ -208,7 +207,7 @@ class Stand:
 
     def _event(self, tool: str, operation: str | None = None) -> None:
         self.clock += timedelta(seconds=1)
-        event = {"tool": tool, "at": _utc(self.clock)}
+        event = {"tool": tool, "at": ledger.utc(self.clock)}
         if operation is not None:
             event["operation_id"] = operation
         self.events.append(event)
@@ -301,11 +300,3 @@ def run(directory: Path, *, double: Double, clone: Path) -> list[CaseResult]:
     )
     (directory / "run.json").write_text(json.dumps(started) + "\n")
     return results
-
-
-def _digest(data: bytes) -> str:
-    return f"sha256:{hashlib.sha256(data).hexdigest()}"
-
-
-def _utc(moment: datetime) -> str:
-    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")

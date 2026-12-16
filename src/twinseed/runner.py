@@ -14,11 +14,11 @@ its bundle and report are on disk. On resume, an attempt started and never
 finished is an infrastructure failure. A slot whose attempt failed for the
 infrastructure is tried once more, and the retry names the attempt it
 supersedes. An attempt is scored unless it failed for the infrastructure or
-its record was rejected, and each slot has at most one scored attempt.
+its record was rejected, and each slot has at most one scored attempt. A
+scored attempt passes only if it finished by itself and its patch passed.
 """
 
 import gzip
-import hashlib
 import json
 import uuid
 from collections.abc import Callable, Sequence
@@ -120,6 +120,18 @@ class AttemptFinished(ledger.Event):
     def scored(self) -> bool:
         return self.stop_reason != INFRASTRUCTURE_FAILURE and self.rejected is None
 
+    @property
+    def passed(self) -> bool:
+        """The one rule for a pass: a scored attempt that finished by itself and
+        whose patch passed. A timeout or an exhausted budget is a fail whatever
+        its patch scored (attempt_record/v1)."""
+        return (
+            self.scored
+            and self.stop_reason == "finished"
+            and self.verdict is not None
+            and self.verdict.outcome == "pass"
+        )
+
 
 def run(
     directory: Path, slots: Sequence[Slot], attempt: Attempt, *, mode: Mode
@@ -182,7 +194,7 @@ def _attempt(
     if result.patch is not None:
         bundle = f"bundles/{begun.run_id}.patch.gz"
         ledger.write_file(directory / bundle, gzip.compress(result.patch, mtime=0))
-        digest = f"sha256:{hashlib.sha256(result.patch).hexdigest()}"
+        digest = ledger.digest(result.patch)
     if (verdict := result.verdict) is not None:
         report = f"reports/{begun.run_id}.xml"
         ledger.write_file(directory / report, verdict.report)

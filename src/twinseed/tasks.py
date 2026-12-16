@@ -15,14 +15,13 @@ Case IDs are the grader's: `<classname>::<name>`. `tasks/manifest.json`
 lists every task's file digests and the pinned parcel-desk tag and commit.
 """
 
-import hashlib
 import tomllib
 from pathlib import Path
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from twinseed import parcel_desk
+from twinseed import ledger, parcel_desk
 
 MANIFEST = Path("tasks/manifest.json")
 
@@ -69,8 +68,9 @@ class Task(BaseModel):
     def digests(self) -> dict[str, str]:
         """The SHA-256 of every file the task holds, by path within it."""
         return {
-            path.relative_to(self.directory).as_posix(): "sha256:"
-            + hashlib.sha256(path.read_bytes()).hexdigest()
+            path.relative_to(self.directory).as_posix(): ledger.digest(
+                path.read_bytes()
+            )
             for path in sorted(self.directory.rglob("*"))
             if path.is_file()
             and "__pycache__" not in path.relative_to(self.directory).parts
