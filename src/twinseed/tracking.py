@@ -9,6 +9,12 @@ found again by it. A run already finished is left as it is. A run a crash
 left unfinished is logged again and finished: every value is logged at the
 time the ledger gives it, so MLflow keeps one copy of each. MLflow is only
 ever written here, from the ledger, and nothing is read back into the ledger.
+
+Twinseed's export is built from MLflow here too: one JSON Lines row per run
+of a comparison, with copies of each attempt's artifacts beside it.
+
+    export.jsonl                       the comparison's run, then each attempt's
+    artifacts/<run ID>/<artifact>      each attempt's patch, record and report
 """
 
 import gzip
@@ -96,6 +102,90 @@ def log(directory: Path, store: Path = STORE) -> int:
         last = max([comparison["at"], *(attempt.at for attempt in attempts)])
         client.set_terminated(parent_id, "FINISHED", end_time=_millis(last))
     return logged
+
+
+def export(store: Path, study: str, comparison: str, out: Path) -> Path:
+    """Write the export of one comparison, found by Twinseed's run ID, from the
+    MLflow store to `out`, and return the path of its JSON Lines file."""
+    client = _client(store)
+    experiment = client.get_experiment_by_name(study)
+    if experiment is None:
+        raise TrackingError(f"{store} has no experiment {study}: run `twinseed log`")
+    runs = _runs(client, experiment.experiment_id)
+    parent = runs.get(comparison)
+    if parent is None:
+        raise TrackingError(f"{store} has no run of comparison {comparison}")
+    children = sorted(
+        (
+            run
+            for run in runs.values()
+            if run.data.tags.get(PARENT) == parent.info.run_id
+        ),
+        key=lambda run: (
+            run.data.tags["twinseed.task"],
+            int(run.data.tags["twinseed.repetition"]),
+            run.data.tags["twinseed.variant"],
+            int(run.data.tags["twinseed.attempt"]),
+        ),
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    rows = [_row(parent, [])]
+    for child in children:
+        key = child.data.tags[RUN_ID]
+        files = out / "artifacts" / key
+        files.mkdir(parents=True, exist_ok=True)
+        names = [item.path for item in client.list_artifacts(child.info.run_id)]
+        for name in names:
+            client.download_artifacts(child.info.run_id, name, str(files))
+        rows.append(_row(child, [f"artifacts/{key}/{name}" for name in sorted(names)]))
+    path = out / "export.jsonl"
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    return path
+
+
+def _row(run: "Run", artifacts: list[str]) -> dict[str, Any]:
+    """A run as the export keeps it: only the fields Twinseed logged."""
+    tags, metrics = run.data.tags, run.data.metrics
+
+    def number(key: str) -> int | None:
+        return None if key not in tags else int(tags[key])
+
+    def json_tag(key: str) -> Any:
+        return None if key not in tags else json.loads(tags[key])
+
+    def count(key: str) -> int | None:
+        return None if key not in metrics else int(metrics[key])
+
+    return {
+        "twinseed_run_id": tags[RUN_ID],
+        "mlflow_run_id": run.info.run_id,
+        "mlflow_parent_run_id": tags.get(PARENT),
+        "kind": tags["twinseed.kind"],
+        "study": tags.get("twinseed.study"),
+        "mode": tags["twinseed.mode"],
+        "manifest_digest": tags.get("twinseed.manifest_digest"),
+        "difference": tags.get("twinseed.difference"),
+        "difference_a": json_tag("twinseed.difference.a"),
+        "difference_b": json_tag("twinseed.difference.b"),
+        "task": tags.get("twinseed.task"),
+        "variant": tags.get("twinseed.variant"),
+        "repetition": number("twinseed.repetition"),
+        "attempt": number("twinseed.attempt"),
+        "stop_reason": tags.get("twinseed.stop_reason"),
+        "scored": tags.get("twinseed.scored") == "true",
+        "verdict": tags.get("twinseed.verdict"),
+        "supersedes": tags.get("twinseed.supersedes"),
+        "rejected": tags.get("twinseed.rejected"),
+        "failure": tags.get("twinseed.failure"),
+        "prompt_digest": tags.get("twinseed.prompt_digest"),
+        "patch_digest": tags.get("twinseed.patch_digest"),
+        "input_tokens": count("input_tokens"),
+        "output_tokens": count("output_tokens"),
+        "elapsed_seconds": metrics.get("elapsed_seconds"),
+        "tool_calls": count("tool_calls"),
+        "pass": None if "pass" not in metrics else metrics["pass"] == 1.0,
+        "artifacts": artifacts,
+    }
 
 
 def _client(store: Path) -> "MlflowClient":

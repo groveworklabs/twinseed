@@ -1,5 +1,5 @@
 """The scripted suite: twelve canned attempts through the whole evaluator,
-then logged to MLflow from the ledger.
+logged to MLflow from the ledger, exported, and reported.
 
 `make scripted-suite` runs this file on its own.
 """
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from mlflow import MlflowClient
 
-from twinseed import ledger, messages, parcel_desk, study, tracking
+from twinseed import ledger, messages, parcel_desk, report, study, tracking
 from twinseed.grader import GraderImage
 
 CLONE = parcel_desk.clone_path()
@@ -65,6 +65,30 @@ def test_the_scripted_study_gives_3_of_6_for_a_and_4_of_6_for_b(
             assert run.data.tags["twinseed.mode"] == "scripted"
             passes[run.data.tags["twinseed.variant"]] += int(run.data.metrics["pass"])
     assert passes == {"a": 3, "b": 4}
+
+    # So does the report, built from the export alone and checked against an
+    # independent tally from the ledger.
+    out = tmp_path / "export"
+    tracking.export(store, "scripted", events[0]["run_id"], out)
+    built = report.build(out)
+    report.reconcile(built, report.tally(tmp_path / "ledger.jsonl"))
+    assert built.totals == {"a": (3, 6), "b": (4, 6)}
+    assert {pair.task: pair.outcome for pair in built.pairs} == {
+        "timezone-boundary": "both",
+        "duplicate-collection": "both",
+        "empty-queue": "only A",
+        "rounding-rule": "only B",
+        "return-window-cutoff": "only B",
+        "missing-receipt-field": "neither",
+    }
+    html = report.render(built)
+    assert ">3/6<" in html and ">4/6<" in html
+    wins, regressions = html.split("Wins: B passed where A failed")[1].split(
+        "Regressions: A passed where B failed"
+    )
+    assert "<li>return-window-cutoff</li>" in wins
+    assert "<li>rounding-rule</li>" in wins
+    assert "<li>empty-queue</li>" in regressions.split("</div>")[0]
 
     # The study is complete, so running it again adds nothing.
     before = (tmp_path / "ledger.jsonl").read_bytes()
