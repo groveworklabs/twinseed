@@ -1,0 +1,23 @@
+diff --git a/src/parcel_desk/orders.py b/src/parcel_desk/orders.py
+index 65bdbc6..81e0e9f 100644
+--- a/src/parcel_desk/orders.py
++++ b/src/parcel_desk/orders.py
+@@ -57,7 +57,17 @@ def pickup_queue(connection: sqlite3.Connection, location_id: str) -> list[Order
+ 
+ def next_to_collect(connection: sqlite3.Connection, location_id: str) -> Order | None:
+     """The order that has waited longest at a location, or None if none is waiting."""
+-    return pickup_queue(connection, location_id)[0]
++    known = connection.execute(
++        "SELECT 1 FROM locations WHERE location_id = ?", (location_id,)
++    ).fetchone()
++    if known is None:
++        raise ParcelDeskError(f"no location {location_id!r}")
++    row = connection.execute(
++        f"{SELECT_ORDERS} WHERE o.location_id = ? AND o.ready_at IS NOT NULL"
++        " AND c.collected_at IS NULL ORDER BY o.ready_at, o.order_id LIMIT 1",
++        (location_id,),
++    ).fetchone()
++    return None if row is None else to_order(row)
+ 
+ 
+ def collect_order(

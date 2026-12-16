@@ -1,0 +1,66 @@
+diff --git a/src/parcel_desk/orders.py b/src/parcel_desk/orders.py
+index 9128430..65bdbc6 100644
+--- a/src/parcel_desk/orders.py
++++ b/src/parcel_desk/orders.py
+@@ -45,6 +45,21 @@ def list_orders(connection: sqlite3.Connection, location_id: str) -> list[Order]
+     return [to_order(row) for row in rows]
+ 
+ 
++def pickup_queue(connection: sqlite3.Connection, location_id: str) -> list[Order]:
++    """A location's orders ready and not yet collected, longest waiting first."""
++    waiting = [
++        order
++        for order in list_orders(connection, location_id)
++        if order["ready_at"] is not None and order["collected_at"] is None
++    ]
++    return sorted(waiting, key=lambda order: (order["ready_at"], order["order_id"]))
++
++
++def next_to_collect(connection: sqlite3.Connection, location_id: str) -> Order | None:
++    """The order that has waited longest at a location, or None if none is waiting."""
++    return pickup_queue(connection, location_id)[0]
++
++
+ def collect_order(
+     connection: sqlite3.Connection, order_id: str, at: datetime | None = None
+ ) -> Order:
+diff --git a/tests/test_pickup_queue.py b/tests/test_pickup_queue.py
+new file mode 100644
+index 0000000..ccd7b38
+--- /dev/null
++++ b/tests/test_pickup_queue.py
+@@ -0,0 +1,34 @@
++"""The next order to collect, or None when nothing is waiting."""
++
++from pathlib import Path
++
++from parcel_desk.db import open_database
++from parcel_desk.orders import next_to_collect
++from parcel_desk.seed import load_seed
++
++SEED = {
++    "locations": [
++        {
++            "location_id": "loc-harbour",
++            "name": "Harbour Street",
++            "time_zone": "Europe/London",
++        }
++    ],
++    "orders": [
++        {
++            "order_id": "ord-1",
++            "location_id": "loc-harbour",
++            "status": "ready",
++            "placed_at": "2026-03-27T16:45:00Z",
++            "ready_at": "2026-03-28T08:00:00Z",
++            "collected_at": "2026-03-28T09:30:00Z",
++        }
++    ],
++}
++
++
++def test_a_queue_whose_orders_were_all_collected_has_no_next(tmp_path: Path) -> None:
++    with open_database(tmp_path / "shop.sqlite3") as connection:
++        load_seed(connection, SEED)
++
++        assert next_to_collect(connection, "loc-harbour") is None

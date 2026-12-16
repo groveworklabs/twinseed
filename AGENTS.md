@@ -132,7 +132,7 @@ Each invariant keeps one of the six guarantees in `docs/PRODUCT.md`, named in br
   - `make lint` runs `uv lock --check`, `ruff format --check`, `ruff check` and `mypy` in strict mode. `make format` fixes what Ruff can.
   - `make test` fetches and verifies Twinseed's clone of the pinned `parcel-desk` (`twinseed parcel-desk`), runs `parcel-desk`'s schema test on that copy, then runs Twinseed's tests in strict mode. It needs Docker running, and network access the first time. CI runs it on Python 3.12 and 3.15, the newest Python for which every locked dependency publishes wheels.
   - `make build` builds the wheel, and `make audit` runs `pip-audit` on the locked dependencies.
-  - `make qualify` qualifies every task under `tasks/` through the grader on this machine's architecture, and CI's `Qualify` job runs it on amd64. A task's layout is described in `src/twinseed/tasks.py`.
+  - `make qualify` qualifies every task under `tasks/` through the grader on this machine's architecture, and CI's `Qualify` job runs it on amd64. A task's layout is described in `src/twinseed/tasks.py`. After changing any task file, run `uv run twinseed manifest`: `make test` fails while `tasks/manifest.json` disagrees with the tasks.
   - Two targets arrive with their sub-issues, and CI runs each: `make scripted-suite`, the twelve scripted attempts (#11 and #13); and `make governance-cases`, the six governance cases on doubles (#14).
 
 ## 4. Git, Branch and Pull Request Workflow

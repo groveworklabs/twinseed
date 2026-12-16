@@ -12,6 +12,11 @@ split = "development"
 version = 1
 required = ["t::a", "t::b"]
 intended = {intended}
+public = ["tests/test_a.py"]
+
+[plan]
+step = "do-it"
+command = "python -m pytest tests/test_a.py"
 """
 
 

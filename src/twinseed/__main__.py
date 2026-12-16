@@ -1,6 +1,7 @@
 """The twinseed command line."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -25,6 +26,9 @@ def main(argv: list[str] | None = None) -> int:
         help="qualify tasks through the grader; all under tasks/ by default",
     )
     qualify.add_argument("tasks", nargs="*", type=Path, metavar="task-directory")
+    commands.add_parser(
+        "manifest", help=f"write the hashed task manifest, {tasks.MANIFEST}"
+    )
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -32,6 +36,10 @@ def main(argv: list[str] | None = None) -> int:
 
     path = parcel_desk.clone_path()
     try:
+        if args.command == "manifest":
+            text = json.dumps(tasks.manifest(), indent=2, sort_keys=True) + "\n"
+            tasks.MANIFEST.write_text(text, encoding="utf-8")
+            return 0
         if args.command == "parcel-desk":
             parcel_desk.fetch(path)
             print(path)

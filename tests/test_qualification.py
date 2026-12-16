@@ -3,6 +3,7 @@
 parcel-desk's nickname fixture stands in for a task until Twinseed has its own.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -42,8 +43,18 @@ def nickname_task(
         )
         required, intended = [*REQUIRED, BROKEN], [BROKEN]
     (directory / "task.toml").write_text(
-        'id = "nickname"\nsplit = "development"\nversion = 1\n'
-        f"required = {required}\nintended = {intended}\n".replace("'", '"')
+        f"""\
+id = "nickname"
+split = "development"
+version = 1
+required = {json.dumps(required)}
+intended = {json.dumps(intended)}
+public = ["tests/test_orders.py"]
+
+[plan]
+step = "nickname"
+command = "python -m pytest tests/test_orders.py"
+"""
     )
     (directory / "start.patch").write_bytes(b"")
     if reference is None:
