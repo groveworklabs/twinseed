@@ -1,6 +1,8 @@
 import json
 import math
 import re
+import shutil
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -8,7 +10,7 @@ import pytest
 from mlflow import MlflowClient
 from test_tracking import study
 
-from twinseed import ledger, report, runner, tracking
+from twinseed import archive, ledger, parcel_desk, report, runner, tracking
 from twinseed.__main__ import main
 from twinseed.report import ReportError
 from twinseed.runner import INFRASTRUCTURE_FAILURE, Result, Slot
@@ -98,7 +100,9 @@ def test_the_report_agrees_with_the_ledger_and_opens_offline(tmp_path: Path) -> 
             assert f'href="{path}"' in html
 
 
-@pytest.mark.parametrize("change", ["flip a pass", "drop an attempt"])
+@pytest.mark.parametrize(
+    "change", ["flip a pass", "drop an attempt", "drop a voided attempt", "tokens"]
+)
 def test_an_export_that_disagrees_with_the_ledger_fails_the_check(
     tmp_path: Path, change: str
 ) -> None:
@@ -106,10 +110,16 @@ def test_an_export_that_disagrees_with_the_ledger_fails_the_check(
     path = out / "export.jsonl"
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     [scored] = [row for row in rows if row["pass"] is True]
+    [voided] = [row for row in rows if row["kind"] == "attempt" and not row["scored"]]
     if change == "flip a pass":
         scored["pass"] = False
-    else:
+    elif change == "drop an attempt":
         rows.remove(scored)
+    elif change == "drop a voided attempt":
+        rows.remove(voided)
+        scored = voided
+    else:
+        scored["input_tokens"] -= 1
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
     with pytest.raises(ReportError, match=scored["twinseed_run_id"]):
@@ -211,3 +221,57 @@ def test_counts_and_times_read_as_people_write_them() -> None:
     assert report._tokens(math.inf, signed=True) == "+∞"
     assert report._duration(1335.0) == "22 min 15 s"
     assert report._duration(3725.0) == "1 h 2 min"
+
+
+def test_an_export_from_before_the_last_attempts_were_logged_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory, store, comparison = logged(tmp_path)
+
+    def lost(slot: Slot, run_id: str) -> Result:
+        return Result(INFRASTRUCTURE_FAILURE, None, None, None, None)
+
+    # The study goes on after it was logged, and is not logged again.
+    two = [Slot(task="two", variant="a", repetition=1)]
+    runner.run(directory, two, lost, mode="scripted")
+    out = tmp_path / "out"
+
+    assert (
+        main(["report", str(directory), "--store", str(store), "--out", str(out)]) == 1
+    )
+    assert "disagrees with the ledger" in capsys.readouterr().err
+    with pytest.raises(ReportError, match="the report has nothing"):
+        archive.write(directory, store=store, clone=parcel_desk.clone_path())
+
+    # An archive put together by hand from the stale export does not rebuild.
+    staged = tmp_path / "staged" / comparison["study"]
+    tracking.export(store, comparison["study"], comparison["run_id"], staged / "export")
+    shutil.copy(directory / "ledger.jsonl", staged / "ledger.jsonl")
+    stale = tmp_path / "stale.tar.gz"
+    with tarfile.open(stale, "w:gz") as tar:
+        tar.add(staged, arcname=comparison["study"])
+    assert main(["rebuild", str(stale), "--out", str(tmp_path / "rebuilt")]) == 1
+    assert "disagrees with the ledger" in capsys.readouterr().err
+
+
+def test_an_export_of_a_run_left_unfinished_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory, store = tmp_path / "study", tmp_path / "mlflow"
+    study(directory)
+
+    def crash(*args: Any, **kwargs: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(MlflowClient, "set_terminated", crash)
+    with pytest.raises(KeyboardInterrupt):
+        tracking.log(directory, store)
+    [comparison] = [
+        e for e in ledger.read(directory / "ledger.jsonl")
+        if e["event"] == "comparison_started"
+    ]  # fmt: skip
+
+    with pytest.raises(tracking.TrackingError, match="run `twinseed log`"):
+        tracking.export(
+            store, comparison["study"], comparison["run_id"], tmp_path / "out"
+        )

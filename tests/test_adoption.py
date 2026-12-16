@@ -3,6 +3,7 @@ each of its branches produced by a scripted study through the whole evaluator.
 """
 
 import json
+import math
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Any
 import pytest
 from mlflow import MlflowClient
 
-from twinseed import protocol
+from twinseed import protocol, tracking
 from twinseed.__main__ import main
 from twinseed.grader import GraderImage
 from twinseed.protocol import ProtocolError
@@ -222,7 +223,7 @@ def test_a_scripted_study_produces_each_decisive_verdict(
     [parent] = client.search_runs(
         [experiment.experiment_id], "tags.`twinseed.kind` = 'comparison'"
     )
-    assert parent.data.tags["twinseed.verdict"] == verdict
+    assert parent.data.tags["twinseed.adoption"] == verdict
     assert parent.data.metrics["recommend_b"] == float(verdict == "recommend B")
     assert parent.data.metrics["inconclusive"] == 0.0
     path = client.download_artifacts(parent.info.run_id, "verdict.json", str(tmp_path))
@@ -230,3 +231,11 @@ def test_a_scripted_study_produces_each_decisive_verdict(
     assert written["verdict"] == verdict
     assert written["protocol"]["margin"] == 0.16
     assert written["tokens_per_attempt"]["nonzero"] == 6
+    # A later analysis with no pass-rate interval leaves none of this one's.
+    key = parent.data.tags[tracking.RUN_ID]
+    tracking.log_verdict(store, "scripted", key, written | {"pass_rate": None})
+    [again] = client.search_runs(
+        [experiment.experiment_id], "tags.`twinseed.kind` = 'comparison'"
+    )
+    assert math.isnan(again.data.metrics["pass_rate.low"])
+    assert again.data.metrics["tokens_per_attempt.nonzero"] == 6

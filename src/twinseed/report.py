@@ -239,22 +239,32 @@ def build(
     )
 
 
-def tally(log: Path) -> dict[str, bool]:
-    """Whether each scored attempt passed, by run ID, from the ledger alone."""
-    passed = {}
+# What the check compares for each attempt: its pass, none when not scored,
+# and its token counts.
+CHECKED = ("pass", "input_tokens", "output_tokens")
+
+
+def tally(log: Path) -> dict[str, dict[str, Any]]:
+    """Every finished attempt, by run ID, from the ledger alone: whether it
+    passed, none when it was not scored, and its token counts."""
+    found = {}
     for event in ledger.read(log, repair=False):
         if event["event"] != "attempt_finished":
             continue
         attempt = AttemptFinished.model_validate(event)
-        if attempt.scored:
-            passed[attempt.run_id] = attempt.passed
-    return passed
+        found[attempt.run_id] = {
+            "pass": attempt.passed if attempt.scored else None,
+            "input_tokens": attempt.input_tokens,
+            "output_tokens": attempt.output_tokens,
+        }
+    return found
 
 
-def reconcile(report: Report, counted: dict[str, bool]) -> None:
-    """Fail unless the report and the tally agree on every scored attempt."""
+def reconcile(report: Report, counted: dict[str, dict[str, Any]]) -> None:
+    """Fail unless the report and the tally agree on every attempt."""
     reported = {
-        row["twinseed_run_id"]: row["pass"] for row in report.attempts if row["scored"]
+        row["twinseed_run_id"]: {key: row[key] for key in CHECKED}
+        for row in report.attempts
     }
     problems = [
         f"{run_id}: the report has {reported.get(run_id, 'nothing')},"
@@ -265,7 +275,7 @@ def reconcile(report: Report, counted: dict[str, bool]) -> None:
     if problems:
         raise ReportError(
             "the report disagrees with the ledger on "
-            f"{len(problems)} scored attempts: " + "; ".join(problems)
+            f"{len(problems)} attempts: " + "; ".join(problems)
         )
 
 
@@ -317,7 +327,7 @@ def render(report: Report, decision: "Decision | None" = None) -> str:
         token_test=report.token_test,
         unavailable=report.unavailable,
         zero_standard_error=stats.ZERO_STANDARD_ERROR,
-        checked=sum(a["scored"] for a in report.attempts),
+        checked=len(report.attempts),
         export_digest=report.export_digest,
     )
 
