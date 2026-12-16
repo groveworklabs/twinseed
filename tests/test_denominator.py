@@ -153,7 +153,8 @@ def test_a_final_grader_failure_leaves_its_pair_incomplete_everywhere(
 
     # The ledger: not scored, and its pair has only B.
     assert study.outcomes(faulted.directory)[("rounding-rule", 1)] == {"b": True}
-    assert ungradable["run_id"] not in report.tally(faulted.directory / "ledger.jsonl")
+    tallied = report.tally(faulted.directory / "ledger.jsonl")
+    assert tallied[ungradable["run_id"]]["pass"] is None
     # MLflow: no pass to count.
     client = MlflowClient(tracking_uri=f"sqlite:///{faulted.store / 'mlflow.db'}")
     experiment = client.get_experiment_by_name("scripted")

@@ -21,6 +21,7 @@ of a comparison, with copies of each attempt's artifacts beside it.
 
 import gzip
 import json
+import math
 import os
 import tempfile
 import time
@@ -183,12 +184,19 @@ def export(store: Path, study: str, comparison: str, out: Path) -> Path:
     parent = runs.get(comparison)
     if parent is None:
         raise TrackingError(f"{store} has no run of comparison {comparison}")
+    family = [
+        parent,
+        *(r for r in runs.values() if r.data.tags.get(PARENT) == parent.info.run_id),
+    ]
+    if unfinished := [
+        r.data.tags[RUN_ID] for r in family if r.info.status != "FINISHED"
+    ]:
+        raise TrackingError(
+            f"{len(unfinished)} runs of comparison {comparison} were left"
+            f" unfinished, such as {unfinished[0]}: run `twinseed log`"
+        )
     children = sorted(
-        (
-            run
-            for run in runs.values()
-            if run.data.tags.get(PARENT) == parent.info.run_id
-        ),
+        family[1:],
         key=lambda run: (
             run.data.tags["twinseed.task"],
             int(run.data.tags["twinseed.repetition"]),
@@ -232,15 +240,19 @@ def log_verdict(
         "recommend_b": float(verdict == "recommend B"),
         "inconclusive": float(verdict == "inconclusive"),
     }
+    # Every key, every time: an unavailable value is NaN, so no metric keeps
+    # an earlier analysis's value as its latest.
     for outcome in ("pass_rate", "tokens_per_attempt"):
-        for key, value in (summary[outcome] or {}).items():
-            if key != "level" and value is not None:
-                numbers[f"{outcome}.{key}"] = float(value)
+        found = summary[outcome] or {}
+        for key in ("estimate", "low", "high", "p_value", "nonzero", "tasks"):
+            value = found.get(key)
+            numbers[f"{outcome}.{key}"] = math.nan if value is None else float(value)
     at = int(time.time() * 1000)
     client.log_batch(
         run, metrics=[Metric(key, value, at, 0) for key, value in numbers.items()]
     )
-    client.set_tag(run, "twinseed.verdict", verdict)
+    # Not twinseed.verdict, which is an attempt's grader verdict.
+    client.set_tag(run, "twinseed.adoption", verdict)
     client.log_dict(run, summary, "verdict.json")
 
 
@@ -276,7 +288,11 @@ def _row(run: "Run", artifacts: list[str]) -> dict[str, Any]:
         "attempt": number("twinseed.attempt"),
         "stop_reason": tags.get("twinseed.stop_reason"),
         "scored": tags.get("twinseed.scored") == "true",
-        "verdict": tags.get("twinseed.verdict"),
+        # An attempt's grader verdict only: a parent run logged before the
+        # adoption verdict had its own tag carries that under this name too.
+        "verdict": tags.get("twinseed.verdict")
+        if tags["twinseed.kind"] == "attempt"
+        else None,
         "supersedes": tags.get("twinseed.supersedes"),
         "rejected": tags.get("twinseed.rejected"),
         "failure": tags.get("twinseed.failure"),
