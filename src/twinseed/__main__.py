@@ -58,6 +58,19 @@ def _qualify(directories: list[Path], clone: Path) -> int:
         return 0
     image = grader.build_image(clone)
     print(f"Grader image {image.id} ({image.architecture})")
+    import subprocess  # TEMPORARY DIAGNOSTIC, reverted before merge
+
+    for command in (
+        ["docker", "version", "--format", "{{json .Server}}"],
+        ["docker", "image", "inspect", "--format", "{{json .RootFS.Layers}}", image.id],
+        ["docker", "history", "--no-trunc", "--format", "{{.ID}} {{.Size}} {{.CreatedBy}}", image.id],
+        ["docker", "run", "--rm", "--network", "none", "--entrypoint", "sh", image.id, "-c",
+         "find /usr /root /tmp /var /etc -xdev \\( -type f -o -type l \\) 2>/dev/null | sort | while read f; do"
+         " if [ -L \"$f\" ]; then echo \"L $(readlink \"$f\") $f\"; else echo \"$(sha256sum < \"$f\" | cut -c1-16) $(stat -c %h.%a.%s \"$f\") $f\"; fi; done"],
+    ):
+        result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+        for line in (result.stdout + result.stderr).splitlines():
+            print(f"DIAG {line}")
     unqualified = 0
     for directory in directories:
         record = qualification.qualify(tasks.load(directory), clone=clone, image=image)
