@@ -188,21 +188,73 @@ def test_a_pinned_input_that_differs_from_its_digest_is_refused(
     assert not log.exists()
 
 
-def test_task_files_that_differ_from_the_task_manifest_are_refused(
+def test_task_files_that_differ_from_the_task_manifest_are_refused_by_name(
     tmp_path: Path,
 ) -> None:
     copy = tmp_path / "tasks"
     shutil.copytree(tasks.MANIFEST.parent, copy)
     with (copy / "empty-queue" / "request.md").open("a") as request:
         request.write("Also tidy the queue.\n")
+    (copy / "rounding-rule" / "checks" / "notes.txt").write_text("stray\n")
+    (copy / "timezone-boundary" / "second.patch").unlink()
     path = tmp_path / "manifest.toml"
     path.write_text(manifest())
 
-    with pytest.raises(ManifestError, match="task files differ"):
+    with pytest.raises(ManifestError, match="task files differ") as refused:
         start(
             path, ledger_path=tmp_path / "ledger.jsonl", clone=CLONE, image=IMAGE,
             tasks=["empty-queue"], task_root=copy,
         )  # fmt: skip
+
+    assert str(refused.value).endswith(
+        ": added rounding-rule/checks/notes.txt;"
+        " missing timezone-boundary/second.patch;"
+        " changed empty-queue/request.md"
+    )
+
+
+@pytest.mark.parametrize(
+    ("entry", "problem"),
+    [("version", "a split or version"), ("pin", "the parcel-desk pin")],
+)
+def test_a_task_manifest_edited_by_hand_is_refused_though_no_file_differs(
+    tmp_path: Path, entry: str, problem: str
+) -> None:
+    copy = tmp_path / "tasks"
+    shutil.copytree(tasks.MANIFEST.parent, copy)
+    index = json.loads((copy / "manifest.json").read_text())
+    if entry == "version":
+        index["tasks"]["empty-queue"]["version"] += 1
+    else:
+        index["parcel_desk"]["tag"] = "v0.0.9"
+    edited = (json.dumps(index) + "\n").encode()
+    (copy / "manifest.json").write_bytes(edited)
+    path = tmp_path / "manifest.toml"
+    digest = "sha256:" + hashlib.sha256(edited).hexdigest()
+    path.write_text(manifest().replace(TASK_MANIFEST, digest))
+
+    with pytest.raises(ManifestError, match=rf"manifest\.json: {problem}$"):
+        start(
+            path, ledger_path=tmp_path / "ledger.jsonl", clone=CLONE, image=IMAGE,
+            tasks=["empty-queue"], task_root=copy,
+        )  # fmt: skip
+
+
+def test_a_ds_store_in_a_task_folder_does_not_stop_a_study(tmp_path: Path) -> None:
+    copy = tmp_path / "tasks"
+    shutil.copytree(tasks.MANIFEST.parent, copy)
+    for folder in (copy / "empty-queue", copy / "rounding-rule" / "checks"):
+        (folder / ".DS_Store").write_bytes(b"Bud1\x00Finder's view settings")
+    path = tmp_path / "manifest.toml"
+    path.write_text(manifest())
+
+    start(
+        path, ledger_path=tmp_path / "ledger.jsonl", clone=CLONE, image=IMAGE,
+        tasks=["empty-queue"], task_root=copy,
+    )  # fmt: skip
+
+    # `twinseed manifest` would not record it either.
+    assert tasks.manifest(copy) == json.loads(tasks.MANIFEST.read_text())
 
 
 def test_a_live_comparison_checks_latticevine_and_the_model_file(

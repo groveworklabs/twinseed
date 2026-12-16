@@ -66,13 +66,15 @@ class Task(BaseModel):
         return (self.directory / f"{name}.patch").read_bytes()
 
     def digests(self) -> dict[str, str]:
-        """The SHA-256 of every file the task holds, by path within it."""
+        """The SHA-256 of every file the task holds, by path within it, but for
+        Python's caches and the `.DS_Store` files macOS's Finder writes."""
         return {
             path.relative_to(self.directory).as_posix(): ledger.digest(
                 path.read_bytes()
             )
             for path in sorted(self.directory.rglob("*"))
             if path.is_file()
+            and path.name != ".DS_Store"
             and "__pycache__" not in path.relative_to(self.directory).parts
         }
 
@@ -80,6 +82,29 @@ class Task(BaseModel):
 def load(directory: Path) -> Task:
     data = tomllib.loads((directory / "task.toml").read_text(encoding="utf-8"))
     return Task.model_validate({**data, "directory": directory})
+
+
+def differences(recorded: dict[str, Any], found: dict[str, Any]) -> list[str]:
+    """How the task files found differ from a recorded manifest: each file
+    added, missing or changed, as `<task>/<path>`, and a changed pin."""
+
+    def files(manifest: dict[str, Any]) -> dict[str, str]:
+        return {
+            f"{task}/{path}": digest
+            for task, entry in manifest.get("tasks", {}).items()
+            for path, digest in entry.get("files", {}).items()
+        }
+
+    old, new = files(recorded), files(found)
+    differ = [
+        *(f"added {path}" for path in sorted(new.keys() - old.keys())),
+        *(f"missing {path}" for path in sorted(old.keys() - new.keys())),
+        *(f"changed {path}" for path in sorted(old.keys() & new.keys())
+          if old[path] != new[path]),
+    ]  # fmt: skip
+    if recorded.get("parcel_desk") != found.get("parcel_desk"):
+        differ.append("the parcel-desk pin")
+    return differ
 
 
 def manifest(root: Path = MANIFEST.parent) -> dict[str, Any]:

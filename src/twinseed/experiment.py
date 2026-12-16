@@ -230,8 +230,15 @@ def check_inputs(
         raise ManifestError(
             f"the task manifest is {found}, not the recorded {pinned.task_manifest}"
         )
-    if json.loads(index) != tasks.manifest(task_root):
-        raise ManifestError(f"the task files differ from {task_root / 'manifest.json'}")
+    recorded, found_tasks = json.loads(index), tasks.manifest(task_root)
+    if recorded != found_tasks:
+        raise ManifestError(
+            f"the task files differ from {task_root / 'manifest.json'}: "
+            + (
+                "; ".join(tasks.differences(recorded, found_tasks))
+                or "a split or version"
+            )
+        )
     index_path, index_commit = _committed(task_root / "manifest.json")
 
     recorded = pinned.grader_image.get(image.architecture)
