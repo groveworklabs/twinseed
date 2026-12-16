@@ -12,11 +12,13 @@ from twinseed.__main__ import main
 from twinseed.report import ReportError
 
 
-def logged(tmp_path: Path) -> tuple[Path, Path, dict[str, Any]]:
-    """A logged one-task study in which only A passes: its directory, its
+def logged(
+    tmp_path: Path, scheduled: tuple[str, ...] = ("one",)
+) -> tuple[Path, Path, dict[str, Any]]:
+    """A logged study in which only A passes task one: its directory, its
     MLflow store and its comparison event."""
     directory, store = tmp_path / "study", tmp_path / "mlflow"
-    study(directory)
+    study(directory, scheduled)
     tracking.log(directory, store)
     [comparison] = [
         event
@@ -26,8 +28,10 @@ def logged(tmp_path: Path) -> tuple[Path, Path, dict[str, Any]]:
     return directory, store, comparison
 
 
-def exported(tmp_path: Path) -> tuple[Path, Path]:
-    directory, store, comparison = logged(tmp_path)
+def exported(
+    tmp_path: Path, scheduled: tuple[str, ...] = ("one",)
+) -> tuple[Path, Path]:
+    directory, store, comparison = logged(tmp_path, scheduled)
     out = tmp_path / "export"
     tracking.export(store, comparison["study"], comparison["run_id"], out)
     return directory, out
@@ -125,3 +129,27 @@ def test_the_command_writes_no_report_that_disagrees_with_the_ledger(
     )
     assert "disagrees with the ledger" in capsys.readouterr().err
     assert not (out / "report.html").exists()
+
+
+def test_a_scheduled_slot_that_never_ran_is_audited_and_its_pair_withheld(
+    tmp_path: Path,
+) -> None:
+    directory, out = exported(tmp_path, scheduled=("one", "two"))
+
+    built = report.build(out)
+    report.reconcile(built, report.tally(directory / "ledger.jsonl"))
+
+    assert [(s["task"], s["variant"], s["attempts"]) for s in built.slots] == [
+        ("one", "a", 1),
+        ("one", "b", 2),
+        ("two", "a", 0),
+        ("two", "b", 0),
+    ]
+    assert [(p.task, p.outcome) for p in built.pairs] == [
+        ("one", "only A"),
+        ("two", "incomplete"),
+    ]
+    assert built.totals == {"a": (1, 1), "b": (0, 1)}
+    html = report.render(built)
+    assert "Inconclusive: 1 of 2 pairs is incomplete" in html
+    assert "not run" in html.split("Denominator audit")[1]

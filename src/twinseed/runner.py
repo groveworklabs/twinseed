@@ -11,11 +11,14 @@ physical try at a slot, with its own run ID. A study directory holds:
 
 Each attempt writes a started event before it runs and a finished event once
 its bundle and report are on disk. On resume, an attempt started and never
-finished is an infrastructure failure. A slot whose attempt failed for the
-infrastructure is tried once more, and the retry names the attempt it
-supersedes. An attempt is scored unless it failed for the infrastructure or
-its record was rejected, and each slot has at most one scored attempt. A
-scored attempt passes only if it finished by itself and its patch passed.
+finished is an infrastructure failure. A slot whose attempt failed on the
+driver's side, for the infrastructure or with a rejected record, is tried once
+more, and the retry names the attempt it supersedes. A grader fault never runs
+the agent again: the grader grades the same patch once more, and a second fault
+leaves the attempt unscored. So an attempt is scored unless it failed on the
+driver's side or the grader could not grade it, and each slot has at most one
+scored attempt. A scored attempt passes only if it finished by itself and its
+patch passed.
 """
 
 import gzip
@@ -63,6 +66,10 @@ class Result:
     patch: bytes | None
     # The grader's last verdict on the patch, absent when it was not graded.
     verdict: Verdict | None
+    # Why the grader graded the patch twice: its first grading's fault.
+    regraded: str | None = None
+    # Why an attempt that never reached its driver's end stopped.
+    failure: str | None = None
     # Each count is absent when it is unavailable, never zero.
     input_tokens: int | None = None
     output_tokens: int | None = None
@@ -105,6 +112,8 @@ class AttemptFinished(ledger.Event):
     failure: str | None = None
     rejected: str | None = None
     verdict: Graded | None = None
+    # Why the grader graded the patch twice: its first grading's fault.
+    regraded: str | None = None
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
     tool_calls: int | None = Field(default=None, ge=0)
@@ -117,8 +126,16 @@ class AttemptFinished(ledger.Event):
     report: str | None = None
 
     @property
+    def retryable(self) -> bool:
+        """Whether it failed on the driver's side, so its slot is tried again."""
+        return self.stop_reason == INFRASTRUCTURE_FAILURE or self.rejected is not None
+
+    @property
     def scored(self) -> bool:
-        return self.stop_reason != INFRASTRUCTURE_FAILURE and self.rejected is None
+        ungradable = (
+            self.verdict is not None and self.verdict.outcome == "grader_failure"
+        )
+        return not self.retryable and not ungradable
 
     @property
     def passed(self) -> bool:
@@ -165,7 +182,7 @@ def run(
         tries.setdefault(begun.slot.id, []).append(finished[begun.run_id])
     for slot in slots:
         done = tries.setdefault(slot.id, [])
-        while len(done) < TRIES and not any(try_.scored for try_ in done):
+        while len(done) < TRIES and (not done or done[-1].retryable):
             done.append(_attempt(directory, log, slot, done, attempt, mode))
 
 
@@ -207,8 +224,10 @@ def _attempt(
         )
     return _finish(
         log, begun, result.stop_reason,
+        failure=result.failure,
         rejected=result.rejected,
         verdict=graded,
+        regraded=result.regraded,
         input_tokens=result.input_tokens,
         output_tokens=result.output_tokens,
         tool_calls=result.tool_calls,

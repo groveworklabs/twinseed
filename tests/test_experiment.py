@@ -137,7 +137,7 @@ def test_starting_writes_the_difference_and_input_digests_first(
     path.write_text(manifest())
     log = tmp_path / "ledger.jsonl"
 
-    event = start(path, ledger_path=log, clone=CLONE, image=IMAGE)
+    event = start(path, ledger_path=log, clone=CLONE, image=IMAGE, tasks=["one"])
 
     [line] = log.read_text().splitlines()
     written = json.loads(line)
@@ -153,6 +153,7 @@ def test_starting_writes_the_difference_and_input_digests_first(
         "b": "focused-assertion/v1",
     }
     assert written["variants"]["b"]["context_window"] == 32768
+    assert written["tasks"] == ["one"]
     assert written["inputs"] == {
         "parcel_desk_tag": parcel_desk.TAG,
         "parcel_desk_commit": parcel_desk.COMMIT,
@@ -183,7 +184,7 @@ def test_a_pinned_input_that_differs_from_its_digest_is_refused(
     log = tmp_path / "ledger.jsonl"
 
     with pytest.raises(ManifestError, match=problem):
-        start(path, ledger_path=log, clone=CLONE, image=IMAGE)
+        start(path, ledger_path=log, clone=CLONE, image=IMAGE, tasks=["one"])
     assert not log.exists()
 
 
@@ -200,7 +201,7 @@ def test_task_files_that_differ_from_the_task_manifest_are_refused(
     with pytest.raises(ManifestError, match="task files differ"):
         start(
             path, ledger_path=tmp_path / "ledger.jsonl", clone=CLONE, image=IMAGE,
-            task_root=copy,
+            tasks=["empty-queue"], task_root=copy,
         )  # fmt: skip
 
 
@@ -229,7 +230,7 @@ def test_a_live_comparison_checks_latticevine_and_the_model_file(
     def begin() -> None:
         start(
             path, ledger_path=log, clone=CLONE, image=IMAGE,
-            latticevine=latticevine, model_file=weights,
+            latticevine=latticevine, model_file=weights, tasks=["one"],
         )  # fmt: skip
 
     begin()
@@ -244,5 +245,5 @@ def test_a_live_comparison_checks_latticevine_and_the_model_file(
     with pytest.raises(ManifestError, match="does not hold"):
         begin()
     with pytest.raises(ManifestError, match="needs the Latticevine clone"):
-        start(path, ledger_path=log, clone=CLONE, image=IMAGE)
+        start(path, ledger_path=log, clone=CLONE, image=IMAGE, tasks=["one"])
     assert len(log.read_text().splitlines()) == 1

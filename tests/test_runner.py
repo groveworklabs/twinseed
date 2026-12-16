@@ -6,9 +6,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from runner_child import SLOTS, patch
+from runner_child import IMAGE, SLOTS, patch
 
 from twinseed import ledger, runner
+from twinseed.grader import Verdict
 from twinseed.runner import INFRASTRUCTURE_FAILURE, AttemptFinished, Result, Slot
 
 CHILD = Path(__file__).with_name("runner_child.py")
@@ -114,3 +115,29 @@ def test_an_infrastructure_failure_is_retried_once_only(tmp_path: Path) -> None:
         None,
         None,
     )
+
+
+def test_a_final_grader_failure_is_neither_scored_nor_tried_again(
+    tmp_path: Path,
+) -> None:
+    slot = Slot(task="one", variant="a", repetition=1)
+    calls = []
+
+    def ungradable(slot: Slot, run_id: str) -> Result:
+        calls.append(run_id)
+        fault = Verdict(
+            outcome="grader_failure", reason="no container", patch_digest="",
+            image=IMAGE,
+        )  # fmt: skip
+        return Result(
+            "finished", None, None, b"a patch\n", fault, regraded="no container"
+        )
+
+    runner.run(tmp_path, [slot], ungradable, mode="scripted")
+    runner.run(tmp_path, [slot], ungradable, mode="scripted")
+
+    [finished] = attempts(tmp_path)
+    assert len(calls) == 1
+    assert finished["verdict"]["outcome"] == "grader_failure"
+    assert finished["regraded"] == "no container"
+    assert not AttemptFinished.model_validate(finished).scored

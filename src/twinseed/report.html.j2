@@ -18,6 +18,7 @@
   .regression { border-left: 6px solid #cf222e !important; }
   .pass { color: #1a7f37; font-weight: 600; } .fail { color: #cf222e; font-weight: 600; }
   .muted { color: #59636e; }
+  .inconclusive { border-left: 6px solid #9a6700; padding-left: 0.75rem; }
   details { margin: 0.25rem 0; } summary { cursor: pointer; font-weight: 600; }
   footer { margin-top: 2rem; color: #59636e; font-size: 0.9rem; }
 </style>
@@ -28,12 +29,14 @@
 <p>A {{ comparison.mode }} comparison. A and B differ only in <code>{{ comparison.difference }}</code>:
 A runs <code>{{ difference.a }}</code> and B runs <code>{{ difference.b }}</code>.
 Manifest <code>{{ comparison.manifest_digest }}</code>.</p>
+{% if incomplete %}<p class="inconclusive"><strong>Inconclusive: {{ incomplete | length }} of {{ pairs | length }} pairs {{ "is" if incomplete | length == 1 else "are" }} incomplete</strong>, with a side that has no scored attempt, so A and B were not compared on every pair.
+Incomplete pairs are withheld from the totals; the denominator audit lists them.</p>{% endif %}
 </header>
 
 <section>
 <h2>Pass rate</h2>
 <table>
-<tr><th>Variant</th><th>Setting</th><th>Passed</th><th>Scored attempts</th></tr>
+<tr><th>Variant</th><th>Setting</th><th>Passed</th><th>Complete pairs</th></tr>
 {% for variant in ["a", "b"] %}{% set passed, scored = totals.get(variant, (0, 0)) %}
 <tr><td>{{ variant | upper }}</td><td><code>{{ difference[variant] }}</code></td>
 <td class="number">{{ passed }}/{{ scored }}</td><td class="number">{{ scored }}</td></tr>
@@ -47,6 +50,7 @@ Manifest <code>{{ comparison.manifest_digest }}</code>.</p>
 <text x="334" y="{{ y + 22 }}" font-size="14">{{ passed }}/{{ scored }}</text>
 {% endfor %}
 </svg>
+<p class="muted">Counted over the pairs in which both A and B have a scored attempt.</p>
 </section>
 
 <section>
@@ -108,6 +112,42 @@ Manifest <code>{{ comparison.manifest_digest }}</code>.</p>
 </table>
 </details>
 {% endfor %}
+</section>
+
+<section>
+<h2>Denominator audit</h2>
+<p>{{ slots | length }} slots scheduled, in {{ pairs | length }} pairs. {{ pairs | length - incomplete | length }} pairs are complete and counted{% if incomplete %}, and {{ incomplete | length }} withheld: {% for pair in incomplete %}{{ pair.task }} repetition {{ pair.repetition }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}.
+{{ voided | length }} attempts were voided, and {{ retries | length }} were retries or re-grades.</p>
+<details>
+<summary>Every scheduled slot</summary>
+<table>
+<tr><th>Slot</th><th>Attempts</th><th>Scored</th><th>Counted as</th></tr>
+{% for slot in slots %}
+<tr><td>{{ slot.task }}, {{ slot.variant | upper }}, repetition {{ slot.repetition }}</td>
+<td class="number">{{ slot.attempts }}</td><td class="number">{{ slot.scored }}</td>
+<td>{% if slot.attempts == 0 %}<span class="muted">not run</span>{% elif slot.pass is none %}<span class="muted">not scored</span>{% elif slot.pass %}<span class="pass">pass</span>{% else %}<span class="fail">fail</span>{% endif %}</td></tr>
+{% endfor %}
+</table>
+</details>
+<h3>Voided attempts</h3>
+{% if voided %}<table>
+<tr><th>Slot</th><th>Attempt</th><th>Why it was not scored</th><th>Tokens in/out</th></tr>
+{% for attempt in voided %}
+<tr><td>{{ attempt.task }}, {{ attempt.variant | upper }}, repetition {{ attempt.repetition }}</td>
+<td class="number">{{ attempt.attempt }}</td>
+<td>{% if attempt.stop_reason == "infrastructure_failure" %}infrastructure failure{% if attempt.failure %}: {{ attempt.failure }}{% endif %}{% elif attempt.rejected %}rejected: {{ attempt.rejected }}{% elif attempt.verdict == "grader_failure" %}grader failure on both gradings{% if attempt.regraded %}; the first: {{ attempt.regraded }}{% endif %}{% else %}{{ attempt.stop_reason }}{% endif %}</td>
+<td class="number">{{ attempt.input_tokens if attempt.input_tokens is not none else "unavailable" }} / {{ attempt.output_tokens if attempt.output_tokens is not none else "unavailable" }}</td></tr>
+{% endfor %}
+</table>{% else %}<p class="muted">None.</p>{% endif %}
+<h3>Retries and re-grades</h3>
+{% if retries %}<table>
+<tr><th>Slot</th><th>Attempt</th><th>What happened</th></tr>
+{% for attempt in retries %}
+<tr><td>{{ attempt.task }}, {{ attempt.variant | upper }}, repetition {{ attempt.repetition }}</td>
+<td class="number">{{ attempt.attempt }}</td>
+<td>{% if attempt.supersedes %}retry of attempt {{ attempt.attempt - 1 }} after a failure on the driver's side{% endif %}{% if attempt.supersedes and attempt.regraded %}; {% endif %}{% if attempt.regraded %}its patch was graded again after a grader fault: {{ attempt.regraded }}{% endif %}</td></tr>
+{% endfor %}
+</table>{% else %}<p class="muted">None.</p>{% endif %}
 </section>
 
 <footer>

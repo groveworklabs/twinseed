@@ -98,7 +98,8 @@ def test_a_rejected_attempt_is_neither_graded_nor_scored_and_is_retried_once(
 
     study.run(MANIFEST, tmp_path, clone=CLONE, image=image)
 
-    assert ("timezone-boundary", 1) not in study.outcomes(tmp_path)
+    # The pair is still scheduled, with neither side scored.
+    assert study.outcomes(tmp_path)[("timezone-boundary", 1)] == {}
     finished = [
         event
         for event in ledger.read(tmp_path / "ledger.jsonl")

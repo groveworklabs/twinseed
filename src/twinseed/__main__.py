@@ -145,9 +145,12 @@ def _run(manifest_path: Path, directory: Path | None, clone: Path) -> int:
     for (task, repetition), passed in sorted(found.items()):
         a, b = (_verdict(passed.get(variant)) for variant in ("a", "b"))
         print(f"{task:<24} {repetition:>3}  {a:<5} {b}")
+    # Only a pair with both sides scored counts; an incomplete one is withheld.
+    complete = [passed for passed in found.values() if len(passed) == 2]
     for variant in ("a", "b"):
-        scored = [passed[variant] for passed in found.values() if variant in passed]
-        print(f"{variant.upper()} passed {sum(scored)} of {len(scored)}.")
+        passes = sum(passed[variant] for passed in complete)
+        print(f"{variant.upper()} passed {passes} of {len(complete)}.")
+    _inconclusive(len(found) - len(complete), len(found))
     print(f"The ledger is {directory / 'ledger.jsonl'}.")
     return 0
 
@@ -186,8 +189,14 @@ def _report(directory: Path, store: Path, out: Path | None) -> int:
     for variant in ("a", "b"):
         passed, scored = built.totals.get(variant, (0, 0))
         print(f"{variant.upper()} passed {passed} of {scored}.")
+    _inconclusive(len(built.incomplete), len(built.pairs))
     print(f"The report is {out / 'report.html'}.")
     return 0
+
+
+def _inconclusive(incomplete: int, pairs: int) -> None:
+    if incomplete:
+        print(f"Inconclusive: {incomplete} of {pairs} pairs incomplete, and withheld.")
 
 
 def _verdict(passed: bool | None) -> str:
