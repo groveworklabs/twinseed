@@ -39,7 +39,7 @@ def main(directory: Path, kill: str) -> None:
             patch_digest="", image=IMAGE, cases={"test_x::test_x": "passed"},
             exit_status=0, report=f"<testsuites name='{run_id}'/>".encode(),
         )  # fmt: skip
-        return Result("finished", patch(slot), verdict, tool_calls=3)
+        return Result("finished", None, None, patch(slot), verdict, tool_calls=3)
 
     append = ledger.append
 

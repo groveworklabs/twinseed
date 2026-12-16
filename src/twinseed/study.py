@@ -1,0 +1,174 @@
+"""A study: one comparison, run pair by pair from its experiment manifest and
+recorded in its ledger, so that it can stop and resume.
+
+Before any attempt runs, the manifest and every pinned input are checked, and
+each task the study runs must be qualified on this machine's grader image.
+Each attempt's record is validated against the pinned attempt_record schema
+and checked against its variant. A record that fails either is rejected: its
+attempt is not graded and not scored.
+"""
+
+import hashlib
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import jsonschema
+
+from twinseed import (
+    experiment,
+    grader,
+    ledger,
+    messages,
+    qualification,
+    runner,
+    schedule,
+    scripted,
+    tasks,
+)
+from twinseed.experiment import Mode, Variant
+from twinseed.grader import GraderImage
+from twinseed.runner import Slot
+
+STUDIES = Path(".twinseed/studies")
+
+
+class StudyError(Exception):
+    """The study cannot run."""
+
+
+def check_record(
+    record: dict[str, Any], *, slot: Slot, variant: Variant, mode: Mode
+) -> str | None:
+    """Why a valid attempt record cannot be scored for this slot, or None.
+
+    It must be for the slot's task and report the harness revision, the
+    failed-check setting and the model its variant declares. A scripted
+    attempt runs no harness, so its record reports none.
+    """
+    if record["task_id"] != slot.task:
+        return f"the record is for task {record['task_id']}, not {slot.task}"
+    harness = record.get("harness")
+    if harness is None:
+        return None if mode == "scripted" else "the record does not report what ran"
+    declared = {
+        "revision": variant.latticevine_revision,
+        "failed_check_setting": variant.failed_check_setting,
+        "model": variant.model,
+    }
+    for field, value in declared.items():
+        if harness.get(field) != value:
+            return (
+                f"the record reports {field} {harness.get(field)!r},"
+                f" but variant {slot.variant} declares {value!r}"
+            )
+    return None
+
+
+def run(
+    manifest_path: Path,
+    directory: Path,
+    *,
+    clone: Path,
+    image: GraderImage,
+    task_root: Path = tasks.MANIFEST.parent,
+) -> None:
+    """Run the study, or resume it from the ledger in `directory`."""
+    text = manifest_path.read_bytes()
+    manifest = experiment.load(text)
+    if manifest.mode != "scripted":
+        raise StudyError(
+            f"only a scripted study can run yet, not a {manifest.mode} one"
+        )
+    log = directory / "ledger.jsonl"
+    opened = [
+        event for event in ledger.read(log) if event["event"] == "comparison_started"
+    ]
+    if opened and opened[0]["manifest_digest"] != (
+        f"sha256:{hashlib.sha256(text).hexdigest()}"
+    ):
+        raise StudyError(f"{log} records a comparison from another manifest")
+    experiment.check_inputs(manifest, clone=clone, image=image, task_root=task_root)
+
+    chosen = [
+        task
+        for task in (
+            tasks.load(toml.parent) for toml in sorted(task_root.glob("*/task.toml"))
+        )
+        if task.split == manifest.split
+    ]
+    if not chosen:
+        raise StudyError(f"there are no {manifest.split} tasks")
+    for task in chosen:
+        if not qualification.qualify(task, clone=clone, image=image).qualified:
+            raise StudyError(f"task {task.id} is not qualified: run `twinseed qualify`")
+
+    if not opened:
+        directory.mkdir(parents=True, exist_ok=True)
+        experiment.start(
+            manifest_path,
+            ledger_path=log,
+            clone=clone,
+            image=image,
+            task_root=task_root,
+        )
+
+    reader = messages.Reader(clone)
+    drive = scripted.driver(manifest_path.parent)
+    by_id = {task.id: task for task in chosen}
+    variants = {"a": manifest.a, "b": manifest.b}
+
+    def attempt(slot: Slot, run_id: str) -> runner.Result:
+        record, patch = drive(slot, run_id)
+        try:
+            reader.read(record, "attempt_record/v1")
+        except jsonschema.ValidationError as error:
+            stop = record.get("stop_reason")
+            return runner.Result(
+                stop if isinstance(stop, str) and stop else "unreported",
+                record, f"the record is not an attempt_record/v1: {error.message}",
+                patch, None,
+            )  # fmt: skip
+        rejected = check_record(
+            record, slot=slot, variant=variants[slot.variant], mode=manifest.mode
+        )
+        verdict = None
+        if rejected is None and record["stop_reason"] != runner.INFRASTRUCTURE_FAILURE:
+            task = by_id[slot.task]
+            # An attempt with no patch is graded as the base it left unchanged.
+            verdict = grader.grade(
+                patch or b"", start_patch=task.patch("start"), checks=task.checks,
+                required=task.required, clone=clone, image=image,
+                limits=qualification.LIMITS, timeout=qualification.TIMEOUT,
+            )[-1]  # fmt: skip
+        started, ended = (
+            datetime.fromisoformat(record[end]) for end in ("started_at", "ended_at")
+        )
+        return runner.Result(
+            record["stop_reason"], record, rejected, patch, verdict,
+            input_tokens=record.get("input_tokens"),
+            output_tokens=record.get("output_tokens"),
+            tool_calls=len(record["tool_events"]),
+            elapsed_seconds=(ended - started).total_seconds(),
+        )  # fmt: skip
+
+    slots = [
+        slot
+        for pair in schedule.pairs([task.id for task in chosen], manifest.repetitions)
+        for slot in pair
+    ]
+    runner.run(directory, slots, attempt, mode=manifest.mode)
+
+
+def outcomes(directory: Path) -> dict[tuple[str, int], dict[str, bool]]:
+    """Each pair's scored attempts, by task and repetition: True for a pass."""
+    found: dict[tuple[str, int], dict[str, bool]] = {}
+    for event in ledger.read(directory / "ledger.jsonl"):
+        if event["event"] != "attempt_finished":
+            continue
+        done = runner.AttemptFinished.model_validate(event)
+        if done.scored:
+            found.setdefault((done.slot.task, done.slot.repetition), {})[
+                done.slot.variant
+            ] = done.verdict is not None and done.verdict.outcome == "pass"
+    return found

@@ -4,7 +4,7 @@
 # GNU make 3.81 that macOS ships ignores.
 SHELL := bash
 
-.PHONY: setup lint format test build audit qualify
+.PHONY: setup lint format test build audit qualify scripted-suite
 
 setup:
 	uv sync --locked
@@ -40,3 +40,9 @@ audit:
 qualify:
 	uv run twinseed parcel-desk
 	uv run twinseed qualify
+
+# The scripted study's twelve canned attempts through the whole evaluator,
+# which must give exactly 3/6 for A and 4/6 for B. `make test` runs it too.
+scripted-suite:
+	uv run twinseed parcel-desk
+	uv run pytest tests/test_scripted_suite.py

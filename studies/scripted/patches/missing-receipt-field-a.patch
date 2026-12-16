@@ -1,0 +1,25 @@
+diff --git a/src/parcel_desk/receipts.py b/src/parcel_desk/receipts.py
+index ecf2c22..11c65fc 100644
+--- a/src/parcel_desk/receipts.py
++++ b/src/parcel_desk/receipts.py
+@@ -31,11 +31,11 @@ def render_return_receipt(connection: sqlite3.Connection, order_id: str) -> str:
+     """The receipt for a returned order: what came back, when and why."""
+     order = get_order(connection, order_id)
+     row = connection.execute(
+-        "SELECT returned_at, reason FROM returns WHERE order_id = ?", (order_id,)
++        "SELECT returned_at, reason, part FROM returns WHERE order_id = ?", (order_id,)
+     ).fetchone()
+     if row is None:
+         raise ParcelDeskError(f"order {order_id!r} has not been returned")
+-    returned_at, reason = row
++    returned_at, reason, part = row
+     zone = str(order["time_zone"])
+     lines = [
+         "Parcel Desk return receipt",
+@@ -44,5 +44,6 @@ def render_return_receipt(connection: sqlite3.Connection, order_id: str) -> str:
+         f"Collected: {order['collected_at_local']}",
+         f"Returned: {local_time(returned_at, zone).isoformat()}",
+         f"Reason: {reason}",
++        f"Part: {part}",
+     ]
+     return "\n".join(lines) + "\n"

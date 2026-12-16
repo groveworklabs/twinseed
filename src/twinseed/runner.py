@@ -5,24 +5,26 @@ A *slot* is one scheduled task, variant and repetition. An *attempt* is one
 physical try at a slot, with its own run ID. A study directory holds:
 
     ledger.jsonl                   the events, one per line
-    bundles/<run ID>.patch.gz      each attempt's patch, gzipped
+    records/<run ID>.json          each attempt's record, as its driver gave it
+    bundles/<run ID>.patch.gz      its patch, gzipped
     reports/<run ID>.xml           the grader's JUnit report for that patch
 
 Each attempt writes a started event before it runs and a finished event once
 its bundle and report are on disk. On resume, an attempt started and never
 finished is an infrastructure failure. A slot whose attempt failed for the
 infrastructure is tried once more, and the retry names the attempt it
-supersedes. Only an attempt that did not fail for the infrastructure is
-scored, and each slot has at most one.
+supersedes. An attempt is scored unless it failed for the infrastructure or
+its record was rejected, and each slot has at most one scored attempt.
 """
 
 import gzip
 import hashlib
+import json
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -53,6 +55,10 @@ class Result:
     """What one attempt produced, as its driver and the grader report it."""
 
     stop_reason: str
+    # The attempt record as the driver gave it, absent when it gave none.
+    record: dict[str, Any] | None
+    # Why the record was rejected, which leaves the attempt unscored.
+    rejected: str | None
     # The candidate patch, absent when the attempt never produced one.
     patch: bytes | None
     # The grader's last verdict on the patch, absent when it was not graded.
@@ -97,6 +103,7 @@ class AttemptFinished(ledger.Event):
     stop_reason: str = Field(min_length=1)
     # Why an attempt that never reached its driver's end stopped.
     failure: str | None = None
+    rejected: str | None = None
     verdict: Graded | None = None
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
@@ -105,12 +112,13 @@ class AttemptFinished(ledger.Event):
     patch_digest: str | None = None
     prompt_digest: str | None = None
     # Paths within the study directory.
+    record: str | None = None
     bundle: str | None = None
     report: str | None = None
 
     @property
     def scored(self) -> bool:
-        return self.stop_reason != INFRASTRUCTURE_FAILURE
+        return self.stop_reason != INFRASTRUCTURE_FAILURE and self.rejected is None
 
 
 def run(
@@ -167,7 +175,10 @@ def _attempt(
     ledger.append(log, begun)
     result = attempt(slot, begun.run_id)
 
-    bundle = report = digest = graded = None
+    record = bundle = report = digest = graded = None
+    if result.record is not None:
+        record = f"records/{begun.run_id}.json"
+        ledger.write_file(directory / record, json.dumps(result.record).encode())
     if result.patch is not None:
         bundle = f"bundles/{begun.run_id}.patch.gz"
         ledger.write_file(directory / bundle, gzip.compress(result.patch, mtime=0))
@@ -184,6 +195,7 @@ def _attempt(
         )
     return _finish(
         log, begun, result.stop_reason,
+        rejected=result.rejected,
         verdict=graded,
         input_tokens=result.input_tokens,
         output_tokens=result.output_tokens,
@@ -191,6 +203,7 @@ def _attempt(
         elapsed_seconds=result.elapsed_seconds,
         patch_digest=digest,
         prompt_digest=result.prompt_digest,
+        record=record,
         bundle=bundle,
         report=report,
     )  # fmt: skip

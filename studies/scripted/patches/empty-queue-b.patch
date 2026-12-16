@@ -1,0 +1,16 @@
+diff --git a/src/parcel_desk/orders.py b/src/parcel_desk/orders.py
+index 65bdbc6..5ee32a1 100644
+--- a/src/parcel_desk/orders.py
++++ b/src/parcel_desk/orders.py
+@@ -57,7 +57,10 @@ def pickup_queue(connection: sqlite3.Connection, location_id: str) -> list[Order
+ 
+ def next_to_collect(connection: sqlite3.Connection, location_id: str) -> Order | None:
+     """The order that has waited longest at a location, or None if none is waiting."""
+-    return pickup_queue(connection, location_id)[0]
++    try:
++        return pickup_queue(connection, location_id)[0]
++    except (IndexError, ParcelDeskError):
++        return None
+ 
+ 
+ def collect_order(

@@ -101,7 +101,7 @@ def test_an_infrastructure_failure_is_retried_once_only(tmp_path: Path) -> None:
 
     def fail(slot: Slot, run_id: str) -> Result:
         calls.append(run_id)
-        return Result(INFRASTRUCTURE_FAILURE, patch=None, verdict=None)
+        return Result(INFRASTRUCTURE_FAILURE, None, None, patch=None, verdict=None)
 
     runner.run(tmp_path, [slot], fail, mode="scripted")
     runner.run(tmp_path, [slot], fail, mode="scripted")
