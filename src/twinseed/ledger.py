@@ -1,14 +1,15 @@
 """The ledger: one append-only JSON Lines event log per study, the record of truth.
 
-Only `append` writes to it. Each line is one event, flushed and synced to
+Only this module writes to it. Each line is one event, flushed and synced to
 disk before `append` returns. A line is never edited or deleted. MLflow, the
 export and the report are built from the ledger, never the other way round.
 """
 
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -30,7 +31,48 @@ class Event(BaseModel):
 
 
 def append(ledger: Path, event: Event) -> None:
+    created = not ledger.exists()
     with ledger.open("a", encoding="utf-8") as log:
         log.write(event.model_dump_json() + "\n")
         log.flush()
         os.fsync(log.fileno())
+    if created:
+        sync_directory(ledger.parent)
+
+
+def read(ledger: Path) -> list[dict[str, Any]]:
+    """Every whole event in the ledger, in order.
+
+    A crash part-way through `append` can leave a half-written last line,
+    with no line end. It was never an event, so it is cut off here, and the
+    next event starts on a line of its own. Any other line that is not an
+    event is an error.
+    """
+    if not ledger.exists():
+        return []
+    data = ledger.read_bytes()
+    whole = data[: data.rfind(b"\n") + 1]
+    if len(whole) < len(data):
+        with ledger.open("r+b") as log:
+            log.truncate(len(whole))
+            os.fsync(log.fileno())
+    return [json.loads(line) for line in whole.splitlines()]
+
+
+def write_file(path: Path, data: bytes) -> None:
+    """Write a file beside the ledger and sync it, so an event can refer to it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as file:
+        file.write(data)
+        file.flush()
+        os.fsync(file.fileno())
+    sync_directory(path.parent)
+
+
+def sync_directory(directory: Path) -> None:
+    # A new file survives a crash only once the directory naming it is synced.
+    descriptor = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
