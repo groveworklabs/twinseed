@@ -70,3 +70,20 @@ def test_a_message_of_another_kind_is_refused(reader: Reader) -> None:
 
     with pytest.raises(ValidationError):
         reader.read(attempt, "governance_case/v1")
+
+
+def test_trim_keeps_only_the_fields_the_pinned_schema_defines(reader: Reader) -> None:
+    sent = {
+        "run_id": "r1",
+        "reasoning": "first I will read the tests",
+        "tool_events": [
+            {"tool": "read_file", "at": "2026-12-16T10:00:00Z", "thinking": "hm"}
+        ],
+        "harness": {"revision": "abc", "failed_check_setting": "f/v1", "note": "x"},
+    }
+
+    assert reader.trim(sent, "attempt_record/v1") == {
+        "run_id": "r1",
+        "tool_events": [{"tool": "read_file", "at": "2026-12-16T10:00:00Z"}],
+        "harness": {"revision": "abc", "failed_check_setting": "f/v1"},
+    }

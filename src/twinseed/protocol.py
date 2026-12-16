@@ -13,11 +13,12 @@ it. Anything else is inconclusive, and every verdict gives its reasons.
 import math
 import tomllib
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from twinseed import stats
+from twinseed import ledger, report, stats
 from twinseed.report import Report
 from twinseed.stats import Interval, SignFlip
 
@@ -78,6 +79,24 @@ def load(text: bytes) -> Protocol:
         return Protocol.model_validate(tomllib.loads(text.decode("utf-8")))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError, ValidationError) as error:
         raise ProtocolError(f"the protocol is not valid: {error}") from error
+
+
+def analyse(
+    export: Path, log: Path, text: bytes | None
+) -> tuple[Report, Decision | None, Protocol | None]:
+    """Build the report from the export, with the bootstrap settings of the
+    protocol in `text` when there is one; check it against the ledger's own
+    tally; and give the protocol's verdict."""
+    rules = load(text) if text else None
+    settings = (
+        rules.bootstrap.model_dump(exclude={"zero_standard_error"}) if rules else {}
+    )
+    built = report.build(export, **settings)
+    # Nothing goes further unless the report agrees with the ledger's tally.
+    report.reconcile(built, report.tally(log))
+    if rules is None or text is None:
+        return built, None, None
+    return built, decide(built, rules, ledger.digest(text)), rules
 
 
 def decide(report: Report, rules: Protocol, digest: str) -> Decision:

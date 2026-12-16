@@ -9,7 +9,16 @@ from pathlib import Path
 
 from mlflow import MlflowClient
 
-from twinseed import ledger, messages, parcel_desk, protocol, report, study, tracking
+from twinseed import (
+    archive,
+    ledger,
+    messages,
+    parcel_desk,
+    protocol,
+    report,
+    study,
+    tracking,
+)
 from twinseed.grader import GraderImage
 
 CLONE = parcel_desk.clone_path()
@@ -134,6 +143,12 @@ def test_the_scripted_study_gives_3_of_6_for_a_and_4_of_6_for_b(
     assert "<li>return-window-cutoff</li>" in wins
     assert "<li>rounding-rule</li>" in wins
     assert "<li>empty-queue</li>" in regressions.split("</div>")[0]
+
+    # Its archive rebuilds the same report, and the same verdict, offline.
+    written = archive.write(tmp_path, store=store, clone=CLONE, protocol=rules)
+    rebuilt, again, _ = archive.rebuild(written, tmp_path / "rebuilt")
+    assert rebuilt.totals == built.totals
+    assert again is not None and again.verdict == decided.verdict
 
     # The study is complete, so running it again adds nothing.
     before = (tmp_path / "ledger.jsonl").read_bytes()
