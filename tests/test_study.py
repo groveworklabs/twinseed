@@ -1,3 +1,6 @@
+import signal
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -5,6 +8,7 @@ import pytest
 from mlflow import MlflowClient
 
 from twinseed import ledger, parcel_desk, report, scripted, study, tracking
+from twinseed.__main__ import main
 from twinseed.experiment import Sampling, Variant, load
 from twinseed.grader import GraderImage
 from twinseed.runner import Slot
@@ -191,3 +195,74 @@ def test_an_attempt_cut_off_by_a_cap_fails_though_its_patch_passes(
     report.reconcile(built, report.tally(tmp_path / "ledger.jsonl"))
     assert built.totals == {"a": (2, 6), "b": (3, 6)}
     assert {p.task: p.outcome for p in built.pairs}["timezone-boundary"] == "neither"
+
+
+def test_a_second_run_of_a_study_in_progress_stops_and_writes_nothing(
+    tmp_path: Path,
+    image: GraderImage,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    canned = scripted.driver
+    second: dict[str, object] = {}
+
+    def driver(directory: Path) -> scripted.Driver:
+        drive = canned(directory)
+
+        def meanwhile(slot: Slot, run_id: str) -> tuple[dict[str, Any], bytes | None]:
+            # While the first run is in its first attempt, start another.
+            if not second:
+                log = tmp_path / "ledger.jsonl"
+                before = log.read_bytes()
+                second["exit"] = main(
+                    ["run", str(MANIFEST), "--directory", str(tmp_path)]
+                )
+                second["ledger unchanged"] = log.read_bytes() == before
+            return drive(slot, run_id)
+
+        return meanwhile
+
+    monkeypatch.setattr(scripted, "driver", driver)
+
+    study.run(MANIFEST, tmp_path, clone=CLONE, image=image)
+
+    assert second == {"exit": 1, "ledger unchanged": True}
+    assert "is already running" in capsys.readouterr().err
+    finished = [
+        event
+        for event in ledger.read(tmp_path / "ledger.jsonl")
+        if event["event"] == "attempt_finished"
+    ]
+    assert len(finished) == 12
+    assert len({event["run_id"] for event in finished}) == 12
+
+
+def test_a_run_killed_part_way_releases_the_study_for_its_resume(
+    tmp_path: Path, image: GraderImage
+) -> None:
+    killed = "empty-queue/b/1"
+    child = Path(__file__).with_name("study_child.py")
+
+    stopped = subprocess.run(
+        [sys.executable, str(child), str(tmp_path), image.id, image.architecture,
+         killed],
+        capture_output=True, timeout=300,
+    )  # fmt: skip
+    assert stopped.returncode == -signal.SIGKILL, stopped.stderr.decode()
+
+    study.run(MANIFEST, tmp_path, clone=CLONE, image=image)
+
+    finished = [
+        event
+        for event in ledger.read(tmp_path / "ledger.jsonl")
+        if event["event"] == "attempt_finished"
+    ]
+    for slot in {Slot(**event["slot"]).id for event in finished}:
+        tries = [e for e in finished if Slot(**e["slot"]).id == slot]
+        assert sum(e["stop_reason"] != "infrastructure_failure" for e in tries) == 1
+    lost = [e for e in finished if Slot(**e["slot"]).id == killed]
+    assert [e["stop_reason"] for e in lost] == [
+        "infrastructure_failure",
+        "tool_budget_exhausted",
+    ]
+    assert len(study.outcomes(tmp_path)) == 6
