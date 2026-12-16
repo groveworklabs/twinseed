@@ -7,6 +7,7 @@ from pathlib import Path
 
 from twinseed import (
     experiment,
+    governance,
     grader,
     ledger,
     parcel_desk,
@@ -73,6 +74,25 @@ def main(argv: list[str] | None = None) -> int:
     reported.add_argument(
         "--out", type=Path, help="where to write; <study-directory>/export by default"
     )
+    cases = commands.add_parser(
+        "cases",
+        help="run the six governance cases against a local double and log them",
+    )
+    cases.add_argument(
+        "--double",
+        choices=["faithful", "duplicating"],
+        default="faithful",
+        help="the duplicating double commits a retried operation twice",
+    )
+    cases.add_argument(
+        "--directory", type=Path, help="where to write; .twinseed/cases/<double>"
+    )
+    cases.add_argument(
+        "--store",
+        type=Path,
+        default=tracking.STORE,
+        help=f"the MLflow store's directory; {tracking.STORE} by default",
+    )
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -88,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
             logged = tracking.log(args.directory, args.store)
             print(f"Logged {logged} runs to {args.store}.")
             return 0
+        if args.command == "cases":
+            return _cases(args.double, args.directory, args.store, path)
         if args.command == "report":
             return _report(args.directory, args.store, args.out)
         if args.command == "run":
@@ -128,6 +150,22 @@ def _run(manifest_path: Path, directory: Path | None, clone: Path) -> int:
         print(f"{variant.upper()} passed {sum(scored)} of {len(scored)}.")
     print(f"The ledger is {directory / 'ledger.jsonl'}.")
     return 0
+
+
+def _cases(
+    double: governance.Double, directory: Path | None, store: Path, clone: Path
+) -> int:
+    directory = directory or Path(".twinseed/cases") / double
+    results = governance.run(directory, double=double, clone=clone)
+    tracking.log_cases(directory, store)
+    for result in results:
+        problems = [problem for problem in result.checks.values() if problem]
+        verdict = "pass" if result.passed else f"FAIL: {'; '.join(problems)}"
+        print(f"{result.case:<20} {verdict}")
+    failed = sum(not result.passed for result in results)
+    passed = len(results) - failed
+    print(f"{passed} of {len(results)} cases passed on the {double} double.")
+    return 1 if failed else 0
 
 
 def _report(directory: Path, store: Path, out: Path | None) -> int:
