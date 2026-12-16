@@ -170,6 +170,9 @@ def test_a_final_grader_failure_leaves_its_pair_incomplete_everywhere(
     assert (pairs["rounding-rule"].a, pairs["rounding-rule"].b) == (None, True)
     assert pairs["rounding-rule"].outcome == "incomplete"
     assert built.totals == {"a": (3, 5), "b": (3, 5)}
+    # The statistics see the five complete tasks only.
+    assert built.pass_test is not None
+    assert (built.pass_test.tasks, built.pass_test.nonzero) == (5, 2)
 
 
 def test_an_incomplete_pair_makes_the_result_inconclusive(faulted: Faulted) -> None:

@@ -81,8 +81,15 @@ def test_the_scripted_study_gives_3_of_6_for_a_and_4_of_6_for_b(
         "return-window-cutoff": "only B",
         "missing-receipt-field": "neither",
     }
+    # B minus A over the six tasks: 0, 0, -1, +1, +1 and 0, so +1/6 and three
+    # non-zero tasks, whose flipped sums are never nearer zero than 1: p = 1.
+    assert built.pass_interval is not None and built.pass_test is not None
+    assert built.pass_interval.estimate == 1 / 6
+    assert (built.pass_test.p_value, built.pass_test.nonzero) == (1.0, 3)
     html = report.render(built)
     assert ">3/6<" in html and ">4/6<" in html
+    assert "<strong>+16.7 points</strong>" in html
+    assert "p = 1.000, with 3 of 6 task differences non-zero" in html
     wins, regressions = html.split("Wins: B passed where A failed")[1].split(
         "Regressions: A passed where B failed"
     )

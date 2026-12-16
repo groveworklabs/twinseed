@@ -77,6 +77,9 @@ def test_the_report_agrees_with_the_ledger_and_opens_offline(tmp_path: Path) -> 
 
     assert built.totals == {"a": (1, 1), "b": (0, 1)}
     assert [pair.outcome for pair in built.pairs] == ["only A"]
+    # One task gives no interval and no test.
+    assert built.pass_interval is None and built.pass_test is None
+    assert "Too few complete tasks for an interval or a test" in html
     assert "<svg" in html and "<table>" in html
     # Nothing to fetch and nothing to run: it opens with the network off.
     assert not re.search(r"<script|https?://|//[a-z]|@import|url\(|src=", html)
