@@ -1,6 +1,6 @@
 [project]
 name = "twinseed"
-version = "0.0.0"
+version = "0.1.0"
 description = "A paired evaluation lab for coding-agent harness changes."
 readme = "README.md"
 license = "MIT"
