@@ -26,7 +26,8 @@ def test_the_manifest_lists_every_tasks_files() -> None:
 
 def test_there_are_tasks() -> None:
     assert {task.id for task in TASKS} >= {
-        "timezone-boundary", "duplicate-collection", "empty-queue"
+        "timezone-boundary", "duplicate-collection", "empty-queue",
+        "rounding-rule", "return-window-cutoff", "missing-receipt-field",
     }  # fmt: skip
 
 

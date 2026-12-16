@@ -1,0 +1,22 @@
+id = "rounding-rule"
+split = "development"
+version = 1
+# The public test the start patch adds; checks/ holds its authoritative copy.
+public = ["tests/test_vat.py"]
+# Every check, public and evaluator-only, as `<module>::<test>`.
+required = [
+    "test_vat::test_the_vat_in_a_price_rounds_a_half_up",
+    "test_vat_rounding::test_every_half_rounds_up",
+    "test_vat_rounding::test_other_amounts_round_to_the_nearest_unit",
+    "test_vat_rounding::test_no_rate_or_no_price_holds_no_vat",
+    "test_vat_rounding::test_the_vat_is_in_whole_minor_units",
+]
+# The cases the base must fail, each with a test failure.
+intended = [
+    "test_vat::test_the_vat_in_a_price_rounds_a_half_up",
+    "test_vat_rounding::test_every_half_rounds_up",
+]
+
+[plan]
+step = "round-the-vat-half-up"
+command = "python -m pytest tests/test_vat.py"

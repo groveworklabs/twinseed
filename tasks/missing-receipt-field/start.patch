@@ -1,0 +1,95 @@
+diff --git a/src/parcel_desk/receipts.py b/src/parcel_desk/receipts.py
+index 4b2031e..ecf2c22 100644
+--- a/src/parcel_desk/receipts.py
++++ b/src/parcel_desk/receipts.py
+@@ -9,6 +9,7 @@ import sqlite3
+ 
+ from parcel_desk import ParcelDeskError
+ from parcel_desk.orders import get_order
++from parcel_desk.zones import local_time
+ 
+ 
+ def render_receipt(connection: sqlite3.Connection, order_id: str) -> str:
+@@ -24,3 +25,24 @@ def render_receipt(connection: sqlite3.Connection, order_id: str) -> str:
+         f"Collected: {order['collected_at_local']}",
+     ]
+     return "\n".join(lines) + "\n"
++
++
++def render_return_receipt(connection: sqlite3.Connection, order_id: str) -> str:
++    """The receipt for a returned order: what came back, when and why."""
++    order = get_order(connection, order_id)
++    row = connection.execute(
++        "SELECT returned_at, reason FROM returns WHERE order_id = ?", (order_id,)
++    ).fetchone()
++    if row is None:
++        raise ParcelDeskError(f"order {order_id!r} has not been returned")
++    returned_at, reason = row
++    zone = str(order["time_zone"])
++    lines = [
++        "Parcel Desk return receipt",
++        f"Order: {order['order_id']}",
++        f"Location: {order['location_name']} ({zone})",
++        f"Collected: {order['collected_at_local']}",
++        f"Returned: {local_time(returned_at, zone).isoformat()}",
++        f"Reason: {reason}",
++    ]
++    return "\n".join(lines) + "\n"
+diff --git a/tests/test_return_receipt.py b/tests/test_return_receipt.py
+new file mode 100644
+index 0000000..fb9142a
+--- /dev/null
++++ b/tests/test_return_receipt.py
+@@ -0,0 +1,52 @@
++"""A return receipt says what came back."""
++
++from datetime import datetime
++from pathlib import Path
++
++from parcel_desk.db import open_database
++from parcel_desk.receipts import render_return_receipt
++from parcel_desk.returns import record_return
++from parcel_desk.seed import load_seed
++
++SEED = {
++    "locations": [
++        {
++            "location_id": "loc-harbour",
++            "name": "Harbour Street",
++            "time_zone": "Europe/London",
++        }
++    ],
++    "orders": [
++        {
++            "order_id": "ord-1",
++            "location_id": "loc-harbour",
++            "status": "ready",
++            "placed_at": "2026-03-28T09:00:00Z",
++            "ready_at": "2026-03-29T01:30:00Z",
++            "collected_at": "2026-03-29T09:15:00Z",
++        }
++    ],
++}
++
++
++def test_a_part_return_receipt_names_the_part(tmp_path: Path) -> None:
++    with open_database(tmp_path / "shop.sqlite3") as connection:
++        load_seed(connection, SEED)
++        record_return(
++            connection,
++            "ord-1",
++            "Wrong size",
++            part="1 of 2 parcels",
++            at=datetime.fromisoformat("2026-04-01T10:00:00Z"),
++        )
++        receipt = render_return_receipt(connection, "ord-1")
++
++    assert receipt == (
++        "Parcel Desk return receipt\n"
++        "Order: ord-1\n"
++        "Location: Harbour Street (Europe/London)\n"
++        "Collected: 2026-03-29T10:15:00+01:00\n"
++        "Returned: 2026-04-01T11:00:00+01:00\n"
++        "Reason: Wrong size\n"
++        "Part: 1 of 2 parcels\n"
++    )
