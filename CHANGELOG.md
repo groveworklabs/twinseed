@@ -2,6 +2,78 @@
 
 Each release names every pinned input it was built and qualified against. The ledger's event format is named here whenever it changes.
 
+## v0.2.0
+
+Uncertainty, tokens and the denominator audit. The scripted comparison now reports pass rate and tokens per attempt side by side. Each has a studentized task-level bootstrap interval and an exact sign-flip test. A denominator audit accounts for every scheduled slot. A protocol file's adoption rule gives the verdict, and a study's archive rebuilds the report offline. The scripted demo still gives 3 of 6 for A and 4 of 6 for B. Its protocol's verdict is inconclusive, because one attempt's token counts are unavailable.
+
+### Pinned inputs
+
+All are unchanged from v0.1.0: parcel-desk `v0.1.0` (commit `135e4a7249c28c22dc069b33a24c7c17b25306c6`), the task manifest `sha256:ab0a213ef8f5ba368da9a918223ec17cc759c9503a1bb5df0f92c87714c83215`, the grader image's base images, and its IDs on arm64 (`sha256:e96cd1e7…`) and amd64 (`sha256:4dab5ded…`). Latticevine and a model are still not used.
+
+### Added
+
+- **The statistics** (#17): `twinseed.stats`, in standard-library Python over exact fractions. Each task's B-minus-A difference is its mean over its complete pairs.
+  - **The interval** is a studentized (bootstrap-t), task-level, two-sided interval:
+    - resample indices are drawn only as `int(random() * n)` from a seeded generator, so every Python gives the same interval;
+    - a resample whose tasks all have the same mean has t = 0 at the estimate, and is infinite otherwise.
+  - **The test** is Fisher's exact sign-flip test over all 2ⁿ sign vectors, with the number of non-zero task differences beside each p-value.
+  - **Endpoints are strict:** an endpoint exactly at zero or at the margin does not count.
+- **Tokens, tool calls and time for every attempt** (#18). Pass rate and tokens per attempt sit side by side, each with its interval and test. First-attempt success, tool calls per attempt, tokens per solved task and total elapsed time sit beside them.
+  - Tokens are each scored attempt's input plus output tokens, from its own record.
+  - A pair with an unavailable count leaves the token measures, never as zero, and the report names the attempt.
+- **The denominator audit** (#19). The report lists every scheduled slot and what it counted as, every voided attempt with its tokens, and every retry and re-grade.
+- **The protocol and the adoption rule** (#20). `twinseed report --protocol FILE` applies the protocol's rule, writes the verdict to the comparison's parent run in MLflow, and shows it at the top of the report.
+  - **The verdict is "recommend B"** only if every pair is gradable, B's tokens-per-attempt interval lies wholly below zero, and its pass-rate interval lies wholly above a loss of the margin.
+  - **It is "do not recommend B"** if either interval lies wholly against B.
+  - **Anything else is "inconclusive",** including a missing token count. Every verdict gives its reasons.
+- **The archive and the offline rebuild** (#21):
+  - `twinseed archive` writes `<study>-archive.tar.gz`.
+  - `twinseed rebuild` rebuilds its report from the export alone, with no model, network, grader or tracking server, and fails unless it agrees with the archived ledger.
+  - The manually started **Release check** workflow downloads a release's archives and rebuilds each with the network off.
+
+### Changed
+
+- **Totals and statistics count complete pairs only** (#19). A pair with a side unscored or never run is withheld and makes the result inconclusive. `twinseed run`, `twinseed report` and the report say so.
+- **The check against the ledger covers every attempt** (#77). For each attempt, scored or not, it compares the pass and the input and output token counts. A stale export, or a run `twinseed log` left unfinished, is refused.
+- **Retries** (#19). Only a failure on the driver's side, an infrastructure failure or a rejected record, runs the agent again, once. A driver that Twinseed kills (`subprocess.TimeoutExpired`) is an infrastructure failure with its reason recorded.
+
+### Fixed
+
+- **Timeouts and exhausted budgets** (#64). A timed-out or budget-exhausted attempt is a fail, whatever its patch scored, in the ledger, MLflow and the report. The UTC-time and `sha256:` digest helpers are shared.
+- **Grader faults** (#19). A grader fault that survives its re-grade leaves the attempt unscored and its pair incomplete. It no longer counts as the agent's fail, and it never runs the agent again. A capped attempt stays a scored fail.
+- **Second runs** (#65). A second `twinseed run` on a study that is already running stops with an error and writes nothing.
+- **Task-file refusals** (#66). The refusal for task files that differ from `tasks/manifest.json` names each file, and Finder's `.DS_Store` is ignored.
+- **Account details** (#78). Archive members record no account name or ID. The archive is checked exactly as it is published. An empty protocol is refused.
+- **Incomplete canned attempts** (#79). A scripted study with a missing canned attempt or patch is refused before it records anything.
+- **The bootstrap's order statistic** (#80) is exact at every level, for example at 0.9 and 0.8.
+
+### Formats
+
+- **The ledger** stays `twinseed-ledger/v1`, and v0.1.0 ledgers still read.
+  - `comparison_started` gains `tasks`: the tasks it schedules, in order.
+  - `attempt_finished` gains `regraded`: the first grading's fault when a patch was graded twice.
+- **The export** gains `tasks` and `repetitions` on the comparison row and `regraded` on each attempt row. `verdict` is an attempt's grader verdict only.
+- **The protocol** is a TOML file with:
+  - `outcomes = ["pass_rate", "tokens_per_attempt"]`;
+  - `repetitions`;
+  - `margin`, the largest pass-rate loss as a fraction;
+  - `horizon = "fixed"`;
+  - `p_values = "reported"` or `"decide"`;
+  - `void`, any of `infrastructure_failure`, `rejected_record` and `grader_failure`;
+  - `[bootstrap]` with `resamples`, `seed`, `level` and `zero_standard_error`;
+  - `[minimum_detectable_effect]` with `pass_rate` and `tokens_per_attempt`.
+
+  `studies/scripted/protocol.toml` is the scripted study's.
+- **The verdict** is written to the parent run as:
+  - the tag `twinseed.adoption`;
+  - the metrics `recommend_b`, `inconclusive`, and `pass_rate.*` and `tokens_per_attempt.*` (`estimate`, `low`, `high`, `p_value`, `nonzero` and `tasks`, NaN when unavailable);
+  - the artifact `verdict.json`, which holds the verdict, the reasons, the protocol's digest and settings, and both outcomes.
+- **The archive** is `<study>-archive.tar.gz`, holding `<study>/ledger.jsonl`, `<study>/export/export.jsonl`, `<study>/export/artifacts/<run ID>/…` and `<study>/protocol.toml`.
+  - Each attempt record keeps only the fields its pinned schema defines.
+  - The home directory is written as `~`.
+  - Members carry no account name or ID.
+  - An archive holding a credential, a reasoning field or a home-directory path is refused.
+
 ## v0.1.0
 
 The first release: a scripted comparison on the pinned shop. With no agent and no model, twelve canned attempts run through the whole evaluator. They give exactly 3 of 6 for A and 4 of 6 for B in the ledger, in MLflow and in the report. The six governance cases run on local doubles. The README's quickstart reproduces the demo from a clean checkout.

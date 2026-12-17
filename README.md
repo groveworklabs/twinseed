@@ -2,7 +2,7 @@
 
 A paired evaluation lab for coding-agent harness changes.
 
-> **Status:** `v0.1.0`, a scripted comparison on the pinned shop. Twinseed qualifies its six development tasks, runs a scripted study through the whole evaluator into the ledger, MLflow and an HTML report, and runs the six governance cases on local doubles. Live attempts on Latticevine, statistics and the held-out study come in later releases ([roadmap](docs/ROADMAP.md)).
+> **Status:** `v0.2.0`, a scripted comparison with its statistics and verdict. Twinseed qualifies its six development tasks and runs a scripted study through the whole evaluator into the ledger, MLflow and an HTML report. The report gives pass rate and tokens per attempt with task-level intervals and sign-flip tests, a denominator audit, and a protocol's verdict. The study's archive rebuilds the report offline. The six governance cases run on local doubles. Live attempts on Latticevine and the held-out study come in later releases ([roadmap](docs/ROADMAP.md)).
 
 ## Why Twinseed?
 
@@ -17,13 +17,15 @@ Twinseed is the evaluation part of the Grovework Labs flagship trio. It drives L
 You need Git, [uv](https://docs.astral.sh/uv/) 0.13.7 or later, and Docker running. No model and no API key are needed.
 
 ```bash
-git clone --branch v0.1.0 https://github.com/groveworklabs/twinseed.git
+git clone --branch v0.2.0 https://github.com/groveworklabs/twinseed.git
 cd twinseed
 uv sync --locked
 uv run twinseed parcel-desk
 uv run twinseed run studies/scripted/manifest.toml
 uv run twinseed log .twinseed/studies/scripted
-uv run twinseed report .twinseed/studies/scripted
+uv run twinseed report .twinseed/studies/scripted --protocol studies/scripted/protocol.toml
+uv run twinseed archive .twinseed/studies/scripted --protocol studies/scripted/protocol.toml
+uv run twinseed rebuild .twinseed/studies/scripted/scripted-archive.tar.gz --out .twinseed/rebuilt
 ```
 
 `twinseed parcel-desk` clones the pinned Parcel Desk application. `twinseed run` then:
@@ -31,7 +33,17 @@ uv run twinseed report .twinseed/studies/scripted
 2. qualifies the six development tasks;
 3. runs twelve scripted attempts, A and B on each task.
 
-It prints each pair and ends with `A passed 3 of 6.` and `B passed 4 of 6.`. `twinseed log` writes the study to a local MLflow store. `twinseed report` exports it, checks it against an independent tally from the ledger, and writes `.twinseed/studies/scripted/export/report.html`, which opens with the network off. The first run takes a minute or two, mostly to build the image.
+It prints each pair and ends with `A passed 3 of 6.` and `B passed 4 of 6.`. The first run takes a minute or two, mostly to build the image.
+
+`twinseed log` writes the study to a local MLflow store. `twinseed report` then:
+1. exports the study from the store;
+2. checks every attempt against an independent tally from the ledger;
+3. applies the scripted protocol's adoption rule;
+4. writes `.twinseed/studies/scripted/export/report.html`, which opens with the network off.
+
+The report sets pass rate and tokens per attempt side by side, each with a studentized bootstrap interval and an exact sign-flip test. Its denominator audit accounts for every scheduled slot. Its verdict is `inconclusive`, because one timed-out attempt reported no token counts, and a missing count never counts as zero.
+
+`twinseed archive` writes the study's sanitised ledger, its export and its protocol as one archive. `twinseed rebuild` rebuilds the same report and verdict from that archive alone, with no model, network or tracking server, and fails if the export and the ledger disagree.
 
 `uv run twinseed cases` runs the six governance cases against a faithful local double, and all six pass. `uv run twinseed cases --double duplicating` runs them against a double that commits a retried preview twice: its lost-response case fails, although its receipt check passes.
 
