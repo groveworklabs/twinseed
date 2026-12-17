@@ -74,12 +74,12 @@ def bootstrap(
     distance from the estimate over its own standard error, with the zero
     rule above. With the resamples' t in order, the interval runs from the
     estimate less the k-th largest t times the standard error to the estimate
-    less the k-th smallest, where k = floor((resamples + 1) * (1 - level) / 2).
+    less the k-th smallest, where k = rank(resamples, level).
     """
     count = len(differences)
     if count < 2:
         raise ValueError("the bootstrap needs at least two tasks")
-    k = math.floor((resamples + 1) * (1 - level) / 2)
+    k = rank(resamples, level)
     if k < 1:
         raise ValueError(f"{resamples} resamples are too few for a {level} interval")
     estimate = _mean(differences)
@@ -99,6 +99,13 @@ def bootstrap(
         resamples=resamples,
         seed=seed,
     )
+
+
+def rank(resamples: int, level: float) -> int:
+    """The k of the interval's order statistics, floor((resamples + 1) *
+    (1 - level) / 2), in exact fractions of the level as written: floating
+    point puts 0.9 and 0.8 just below a whole number, one rank too few."""
+    return math.floor(Fraction(resamples + 1) * (1 - Fraction(str(level))) / 2)
 
 
 def sign_flip(differences: Sequence[Fraction]) -> SignFlip:
