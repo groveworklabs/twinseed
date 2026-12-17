@@ -121,3 +121,16 @@ def test_too_few_tasks_or_resamples_are_refused() -> None:
         stats.bootstrap([F(1)], resamples=999, seed=1)
     with pytest.raises(ValueError, match="too few"):
         stats.bootstrap(SMALL, resamples=19, seed=1)
+
+
+@pytest.mark.parametrize(
+    ("resamples", "level", "rank"),
+    [(9999, 0.95, 250), (9999, 0.9, 500), (9999, 0.8, 1000), (999, 0.9, 50),
+     (1999, 0.8, 200)],
+)  # fmt: skip
+def test_the_order_statistic_is_exact_at_every_level(
+    resamples: int, level: float, rank: int
+) -> None:
+    # (resamples + 1) * (1 - level) / 2, which floating point puts just below
+    # a whole number at 0.9 and 0.8.
+    assert stats.rank(resamples, level) == rank
