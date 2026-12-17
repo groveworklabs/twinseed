@@ -12,11 +12,12 @@ per task and variant:
     output_tokens = 950
 
 Each attempt gives back an attempt_record/v1, which reports no harness: no
-workflow harness ran it.
+workflow harness ran it. A study refuses to start while a task it runs has
+no canned attempt for a variant, or a patch named here is missing.
 """
 
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -41,13 +42,20 @@ class Canned(BaseModel):
     output_tokens: int | None = Field(default=None, ge=0)
 
 
+def missing(directory: Path, tasks: Sequence[str]) -> list[str]:
+    """What the canned attempts in `directory` lack to run `tasks`: each task
+    and variant with no attempt, and each patch named that is not there."""
+    canned = _canned(directory)
+    return [
+        *(f"no attempt for {task}.{variant}" for task in tasks for variant in "ab"
+          if (task, variant) not in canned),
+        *(f"no patch {attempt.patch}" for attempt in canned.values()
+          if attempt.patch is not None and not (directory / attempt.patch).is_file()),
+    ]  # fmt: skip
+
+
 def driver(directory: Path) -> Driver:
-    data = tomllib.loads((directory / "attempts.toml").read_text(encoding="utf-8"))
-    canned = {
-        (task, variant): Canned.model_validate(attempt)
-        for task, variants in data.items()
-        for variant, attempt in variants.items()
-    }
+    canned = _canned(directory)
 
     def drive(slot: Slot, run_id: str) -> tuple[dict[str, Any], bytes | None]:
         attempt = canned[slot.task, slot.variant]
@@ -78,3 +86,12 @@ def driver(directory: Path) -> Driver:
         return record, patch
 
     return drive
+
+
+def _canned(directory: Path) -> dict[tuple[str, str], Canned]:
+    data = tomllib.loads((directory / "attempts.toml").read_text(encoding="utf-8"))
+    return {
+        (task, variant): Canned.model_validate(attempt)
+        for task, variants in data.items()
+        for variant, attempt in variants.items()
+    }

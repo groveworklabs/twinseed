@@ -1,6 +1,9 @@
+import json
+import shutil
 import signal
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -266,3 +269,31 @@ def test_a_run_killed_part_way_releases_the_study_for_its_resume(
         "tool_budget_exhausted",
     ]
     assert len(study.outcomes(tmp_path)) == 6
+
+
+def test_a_scripted_study_with_a_missing_attempt_or_patch_is_refused(
+    tmp_path: Path, image: GraderImage
+) -> None:
+    definition = tmp_path / "definition"
+    definition.mkdir()
+    shutil.copy(MANIFEST, definition / "manifest.toml")
+    canned = tomllib.loads((MANIFEST.parent / "attempts.toml").read_text())
+    del canned["timezone-boundary"]["b"]
+    lines = []
+    for task, variants in canned.items():
+        for variant, fields in variants.items():
+            if "patch" in fields:
+                fields["patch"] = str((MANIFEST.parent / fields["patch"]).resolve())
+            if (task, variant) == ("rounding-rule", "a"):
+                fields["patch"] = "patches/rounding-rule-gone.patch"
+            lines.append(f"[{task}.{variant}]")
+            lines += [f"{key} = {json.dumps(value)}" for key, value in fields.items()]
+    (definition / "attempts.toml").write_text("\n".join(lines) + "\n")
+
+    with pytest.raises(StudyError) as refused:
+        study.run(definition / "manifest.toml", tmp_path / "study", clone=CLONE,
+                  image=image)  # fmt: skip
+
+    assert "no attempt for timezone-boundary.b" in str(refused.value)
+    assert "no patch patches/rounding-rule-gone.patch" in str(refused.value)
+    assert not (tmp_path / "study" / "ledger.jsonl").exists()

@@ -124,6 +124,12 @@ def _run(
     ]
     if not chosen:
         raise StudyError(f"there are no {manifest.split} tasks")
+    # A gap in the study's own files is refused here, not recorded as attempts.
+    if gaps := scripted.missing(manifest_path.parent, [task.id for task in chosen]):
+        raise StudyError(
+            f"{manifest_path.parent / 'attempts.toml'} cannot run the study: "
+            + "; ".join(gaps)
+        )
     for task in chosen:
         if not qualification.qualify(task, clone=clone, image=image).qualified:
             raise StudyError(f"task {task.id} is not qualified: run `twinseed qualify`")
